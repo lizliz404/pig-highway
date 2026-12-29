@@ -20,6 +20,7 @@ import {
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
@@ -37,6 +38,7 @@ import { PigGameState } from './game';
 import { ROAD_HALF_PLAYABLE_X, canClearObstacle } from './sim/weightEngine';
 import { HeroPig } from './view/pig';
 import { ComicFx } from './world/comicFx';
+import { ImpactShiftShader } from './world/impactPass';
 import { HighwayParticles } from './world/particles';
 import { detectQualityProfile } from './world/quality';
 import { WetHighwayRoad } from './world/road';
@@ -76,8 +78,10 @@ const btnPauseTitle = document.getElementById('btn-pause-title')!;
 const pWx = document.getElementById('p-wx')!;
 const pCam = document.getElementById('p-cam')!;
 const pSfx = document.getElementById('p-sfx')!;
-const pStyle = document.getElementById('p-style')!;
-const btnStyle = document.getElementById('btn-style')!;
+const btnArtReal = document.getElementById('btn-art-real')!;
+const btnArtComic = document.getElementById('btn-art-comic')!;
+const pArtReal = document.getElementById('p-art-real')!;
+const pArtComic = document.getElementById('p-art-comic')!;
 const btnWeather = document.getElementById('btn-weather')!;
 const btnCam = document.getElementById('btn-cam')!;
 const btnMute = document.getElementById('btn-mute')!;
@@ -86,6 +90,7 @@ const hudMeters = document.getElementById('hud-meters')!;
 const hudWeight = document.getElementById('hud-weight')!;
 const hudClose = document.getElementById('hud-close')!;
 const calloutEl = document.getElementById('callout')!;
+const impactStampEl = document.getElementById('impact-stamp')!;
 const tierBadge = document.getElementById('tier-badge')!;
 const flashEl = document.getElementById('flash')!;
 const gameoverEl = document.getElementById('gameover')!;
@@ -184,6 +189,7 @@ camera.add(pig.fpvRig);
 
 let composer: EffectComposer | null = null;
 let bloomPass: UnrealBloomPass | null = null;
+let impactPass: ShaderPass | null = null;
 if (quality.enableBloom) {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -194,7 +200,39 @@ if (quality.enableBloom) {
     activeWeather.bloomThreshold,
   );
   composer.addPass(bloomPass);
+  impactPass = new ShaderPass(ImpactShiftShader);
+  composer.addPass(impactPass);
   composer.addPass(new OutputPass());
+}
+
+// *The Witness* 2D Impact-Frame Shift state (140-200ms chromatic split + posterize + micro FOV punch!)
+let impactStrength = 0;
+let impactTimer = 0;
+let impactDuration = 0.18;
+let fovPunch = 0;
+let stampTimer = 0;
+
+function triggerImpact(strength: number, durationSec = 0.17, stampWord?: string): void {
+  if (strength <= 0) {
+    impactStrength = 0;
+    impactTimer = 0;
+    fovPunch = 0;
+    stampTimer = 0;
+    impactStampEl.classList.remove('show');
+    return;
+  }
+  impactStrength = Math.max(impactStrength, strength);
+  impactDuration = Math.max(0.10, durationSec);
+  impactTimer = Math.max(impactTimer, impactDuration);
+  fovPunch = Math.max(fovPunch, strength * (activeStyle === 'comic' ? 7.5 : 3.2));
+  if (activeStyle === 'comic' && stampWord) {
+    impactStampEl.textContent = stampWord.toUpperCase();
+    impactStampEl.classList.add('show');
+    stampTimer = Math.max(stampTimer, durationSec + 0.18);
+    // Avoid double text-on-text clutter behind the neo-brutalist stamp!
+    calloutEl.classList.remove('show');
+    calloutTimer = 0;
+  }
 }
 
 let firstPerson = false;
@@ -202,12 +240,19 @@ let lightningTimer = 4.5;
 let lightningFlash = 0;
 
 function syncToggleLabels(): void {
-  const styleText = activeStyle === 'comic' ? 'STYLE: COMIC' : 'STYLE: REAL';
+  const isComic = activeStyle === 'comic';
+  btnArtReal.classList.toggle('is-active', !isComic);
+  btnArtReal.setAttribute('aria-selected', String(!isComic));
+  pArtReal.classList.toggle('is-active', !isComic);
+  pArtReal.setAttribute('aria-selected', String(!isComic));
+  btnArtComic.classList.toggle('is-active', isComic);
+  btnArtComic.setAttribute('aria-selected', String(isComic));
+  pArtComic.classList.toggle('is-active', isComic);
+  pArtComic.setAttribute('aria-selected', String(isComic));
+
   const wxText = `WX: ${activeWeather.shortLabel}`;
   const camText = firstPerson ? 'CAM: 1P' : 'CAM: 3P';
   const sfxText = audio.isMuted() ? 'SFX: OFF' : 'SFX: ON';
-  btnStyle.textContent = styleText;
-  pStyle.textContent = styleText;
   btnWeather.textContent = wxText;
   pWx.textContent = wxText;
   btnCam.textContent = camText;
@@ -280,8 +325,13 @@ function applyWeather(id: WeatherId, notify = false): void {
   }
   applyGlobalStyle(activeStyle);
   comicFx.enabled = isComic;
+  if (impactPass) {
+    impactPass.uniforms.uComicMode.value = isComic ? 1.0 : 0.0;
+  }
   if (!isComic) {
     comicFx.clear();
+    impactStampEl.classList.remove('show');
+    stampTimer = 0;
     document.documentElement.style.setProperty('--speedline-opacity', '0');
   }
   syncToggleLabels();
@@ -292,7 +342,7 @@ function setArtStyle(style: ArtStyle, persist = true, notify = false): void {
   activeStyle = style;
   if (persist) saveArtStyle(style);
   applyWeather(activeWeatherId, false);
-  if (notify) showCallout(style === 'comic' ? 'STYLE: COMIC' : 'STYLE: REAL');
+  if (notify) showCallout(style === 'comic' ? 'COMIC' : 'REALISTIC');
 }
 
 function toggleArtStyle(): void {
@@ -349,31 +399,33 @@ game.events = {
     const sp = new Vector3();
     heroTruck.latchSparkAnchor.getWorldPosition(sp);
     particles.emitSparks(sp.x, sp.y, sp.z, 28);
-    comicFx.pop('CLANK!', sp.x, sp.y + 0.8, sp.z, '#ff5436', 2.8, 0.72);
+    comicFx.pop('BOOM!', sp.x, sp.y + 0.8, sp.z, '#ff1f7a', 3.0, 0.78);
+    triggerImpact(0.75, 0.16, 'BOOM!');
   },
   onSplashImpact: (x, z, power, ring) => {
     audio.playSplash(power);
     if (ring) {
       audio.playOink(1.18);
-      comicFx.pop('OINK!', x, 1.45, z, '#ff7aa8', 2.8, 0.82);
+      comicFx.pop('BOOM!', x, 1.55, z, '#eaff24', 3.1, 0.82);
+      triggerImpact(0.95, 0.18, 'BOOM!');
     }
     particles.emitSplash(x, 0.05, z, Math.round(28 * power), power, ring && activeWeather.wetness > 0.2);
   },
   onGuardrailScrape: (x) => {
     audio.playLatchClang();
     particles.emitSparks(x + Math.sign(x) * 0.4, 0.5, 0, 10);
-    comicFx.pop('SKRRR!', x, 1.3, 0, '#ffe438', 2.1, 0.55);
+    comicFx.pop('SKRRR!', x, 1.3, 0, '#00f0ff', 2.2, 0.58);
   },
   onJump: () => {
     audio.playJump();
     audio.playOink(1.15 + game.physics.jumpTier * 0.12);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 10, 0.45, false);
-    comicFx.pop(game.physics.jumpTier >= 3 ? 'WOOSH!' : 'OINK!', game.pigX, game.pigY + 1.55, game.pigZ, '#5effa8', 2.2, 0.6);
+    comicFx.pop(game.physics.jumpTier >= 3 ? 'WOOSH!' : 'OINK!', game.pigX, game.pigY + 1.55, game.pigZ, '#ff1f7a', 2.35, 0.6);
   },
   onSlide: () => {
     audio.playSlide();
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 12, 0.45, false);
-    comicFx.pop('SKRRR!', game.pigX, 1.15, game.pigZ, '#47e8ff', 2.2, 0.58);
+    comicFx.pop('SKRRR!', game.pigX, 1.15, game.pigZ, '#00f0ff', 2.35, 0.6);
   },
   onCloseCall: (pts, tag, kgLost, x, y) => {
     audio.playCloseCallHorn(tag === 'under_semi');
@@ -382,17 +434,19 @@ game.events = {
       tag === 'under_semi' ? `UNDER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : tag === 'vault' ? `OVER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : `CLOSE +${pts}  -${kgLost.toFixed(1)}KG`;
-    const burst = tag === 'under_semi' ? 'UNDER IT!' : tag === 'vault' ? 'WOOSH!' : `CLOSE +${pts}!`;
-    comicFx.pop(burst, x + 0.6, y + 1.65, game.pigZ - 0.5, tag === 'under_semi' ? '#ffe438' : '#ff6fa0', 2.65, 0.78);
-    comicFx.pop(`-${kgLost.toFixed(1)} KG!`, x - 0.65, y + 2.35, game.pigZ - 0.8, '#5effa8', 2.1, 0.76);
+    const burst = tag === 'under_semi' ? 'UNDER IT!' : tag === 'vault' ? 'WOOSH!' : 'CLOSE!';
+    comicFx.pop(burst, x + 0.6, y + 1.65, game.pigZ - 0.5, tag === 'under_semi' ? '#eaff24' : '#ff1f7a', 2.8, 0.8);
+    comicFx.pop(`-${kgLost.toFixed(1)} KG!`, x - 0.65, y + 2.35, game.pigZ - 0.8, '#00f0ff', 2.15, 0.76);
     showCallout(label);
+    triggerImpact(tag === 'under_semi' ? 0.92 : 0.62, tag === 'under_semi' ? 0.19 : 0.15, burst);
   },
   onMilestone: (_kg, label) => {
     audio.playWeightMilestone();
     audio.playOink(1.36);
     particles.emitSweat(game.pigX, game.pigY + 0.6, game.pigZ, 22);
-    comicFx.pop(`${_kg} KG!`, game.pigX, game.pigY + 2.1, game.pigZ - 1.0, '#ffe438', 3.0, 0.92);
+    comicFx.pop(`${_kg} KG!`, game.pigX, game.pigY + 2.1, game.pigZ - 1.0, '#eaff24', 3.1, 0.92);
     showCallout(label);
+    triggerImpact(0.85, 0.18, `${_kg} KG!`);
   },
   onCrash: () => {
     calloutTimer = 0;
@@ -400,7 +454,8 @@ game.events = {
     audio.playCrash();
     particles.emitSparks(game.pigX, 0.6, game.pigZ, 20);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 22, 0.85, activeWeather.wetness > 0.2);
-    comicFx.pop('BAM!!', game.pigX, 1.8, game.pigZ, '#ff3b52', 3.4, 0.95);
+    comicFx.pop('SPLAT!', game.pigX, 1.85, game.pigZ, '#ff1f7a', 3.6, 0.98);
+    triggerImpact(1.0, 0.20, 'SPLAT!');
     updateGameOverUI();
   },
   onIdleOink: () => audio.playOink(0.95),
@@ -463,6 +518,7 @@ function handleReturnTitle(): void {
   titleOverlay.classList.remove('hidden');
   calloutTimer = 0;
   calloutEl.classList.remove('show');
+  triggerImpact(0);
   titleSign.reset();
   game.returnToTitle();
   seedTitleTraffic();
@@ -509,8 +565,10 @@ btnPause.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePau
 btnResume.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
 btnPauseRestart.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
 btnPauseTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
-btnStyle.addEventListener('click', (e) => { e.stopPropagation(); toggleArtStyle(); });
-pStyle.addEventListener('click', (e) => { e.stopPropagation(); toggleArtStyle(); });
+btnArtReal.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('real', true, true); });
+btnArtComic.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('comic', true, true); });
+pArtReal.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('real', true, false); });
+pArtComic.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('comic', true, false); });
 btnWeather.addEventListener('click', (e) => { e.stopPropagation(); cycleWeather(); });
 pWx.addEventListener('click', (e) => { e.stopPropagation(); cycleWeather(); });
 btnCam.addEventListener('click', (e) => { e.stopPropagation(); toggleCameraMode(); });
@@ -816,14 +874,14 @@ function updateCamera(dt: number): void {
     pig.root.visible = false;
     camera.position.set(game.pigX + shakeX * 0.5, game.pigY + 0.92 - game.slideBlend * 0.42 + shakeY * 0.5, -0.35);
     camera.lookAt(game.pigX * 0.72, 0.78 - game.slideBlend * 0.22, -24);
-    camera.fov += (computeAdaptiveFov(66 + game.physics.leanness * 14) - camera.fov) * Math.min(1, dt * 5);
+    camera.fov += (computeAdaptiveFov(66 + game.physics.leanness * 14 + fovPunch) - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();
     return;
   }
 
   pig.fpvRig.visible = false;
   pig.root.visible = true;
-  camera.fov += (computeAdaptiveFov(60 + game.physics.leanness * 13) - camera.fov) * Math.min(1, dt * 4);
+  camera.fov += (computeAdaptiveFov(60 + game.physics.leanness * 13 + fovPunch) - camera.fov) * Math.min(1, dt * 7);
   camera.updateProjectionMatrix();
 
   if (game.phase === 'gameover') {
@@ -870,9 +928,35 @@ function updateHUD(dt: number): void {
 
   const speedLineAmt =
     activeStyle === 'comic' && game.phase === 'playing'
-      ? Math.max(0, Math.min(0.44, 0.08 + game.physics.leanness * 0.34 + (game.slideBlend > 0.25 ? 0.14 : 0)))
+      ? Math.max(0, Math.min(0.48, 0.08 + game.physics.leanness * 0.34 + (game.slideBlend > 0.25 ? 0.14 : 0) + (impactTimer > 0 ? 0.2 : 0)))
       : 0;
   document.documentElement.style.setProperty('--speedline-opacity', speedLineAmt.toFixed(3));
+
+  if (stampTimer > 0) {
+    stampTimer -= dt;
+    if (stampTimer <= 0) impactStampEl.classList.remove('show');
+  }
+  if (fovPunch > 0.01) fovPunch *= Math.exp(-11.0 * dt);
+  else fovPunch = 0;
+
+  if (impactTimer > 0) {
+    impactTimer = Math.max(0, impactTimer - dt);
+  }
+  const turboPulse =
+    activeStyle === 'comic' && game.phase === 'playing' && game.weightKg < 75
+      ? 0.0022 + Math.sin(game.simTime * 14) * 0.0008
+      : 0;
+  if (impactPass) {
+    const u = impactTimer > 0 ? Math.max(0, impactTimer / impactDuration) : 0;
+    const isComic = activeStyle === 'comic';
+    impactPass.uniforms.uTime.value = game.simTime;
+    impactPass.uniforms.uComicMode.value = isComic ? 1.0 : 0.0;
+    impactPass.uniforms.uSplit.value =
+      turboPulse + u * impactStrength * (isComic ? 0.016 : 0.0048);
+    impactPass.uniforms.uPosterize.value = isComic ? Math.pow(u, 1.35) * impactStrength : 0.0;
+    impactPass.uniforms.uEdgeInk.value = u * impactStrength + (isComic && game.weightKg < 75 ? 0.22 : 0);
+  }
+  if (impactTimer <= 0) impactStrength = 0;
 }
 
 let lastTime = performance.now();
@@ -1035,12 +1119,15 @@ requestAnimationFrame(animate);
     syncBodyStateClass();
     if (closeCount > 0) {
       showCallout('UNDER IT +10  -4.6KG');
-      comicFx.pop('UNDER IT!', xPos + 1.5, 2.05, -2.2, '#ffe438', 3.0, 2.4);
-      comicFx.pop('-4.6 KG!', xPos - 1.6, 2.55, -2.4, '#5effa8', 2.4, 2.4);
-      comicFx.pop('SKRRR!', xPos + 0.4, 1.35, -1.2, '#47e8ff', 2.3, 2.4);
+      comicFx.pop('UNDER IT!', xPos + 1.5, 2.05, -2.2, '#eaff24', 3.1, 2.4);
+      comicFx.pop('-4.6 KG!', xPos - 1.6, 2.55, -2.4, '#00f0ff', 2.45, 2.4);
+      comicFx.pop('SKRRR!', xPos + 0.4, 1.35, -1.2, '#ff1f7a', 2.35, 2.4);
     } else if (weightKg >= 120) {
-      comicFx.pop('OINK!', xPos + 1.6, 2.0, -2.2, '#ff7aa8', 2.6, 2.4);
+      comicFx.pop('OINK!', xPos + 1.6, 2.0, -2.2, '#ff1f7a', 2.75, 2.4);
     }
+  },
+  triggerImpact: (strength = 0.9, durationSec = 0.18, word?: string) => {
+    triggerImpact(strength, durationSec, word);
   },
   stageGameOver: (meters: number, weightKg: number, closeCount: number) => {
     titleOverlay.classList.add('hidden');

@@ -163,6 +163,29 @@ const TOON_FRAG = /* glsl */ `
     return 1.0 - smoothstep(radius - aa, radius + aa, d);
   }
 
+  // Procedural painterly brush-stroke grain (*The Witness* 3D×2D hand-painted oil/gouache feel!)
+  float brushHash(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 41.3);
+    return fract(p.x * p.y);
+  }
+
+  float brushNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(brushHash(i), brushHash(i + vec2(1.0, 0.0)), f.x),
+      mix(brushHash(i + vec2(0.0, 1.0)), brushHash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  float painterlyStroke(vec2 wp, vec2 uv) {
+    vec2 p = mat2(0.86, -0.51, 0.51, 0.86) * (uv * vec2(18.0, 5.5) + wp * 0.45);
+    return brushNoise(p) * 0.62 + brushNoise(p * 2.3 + 4.1) * 0.38;
+  }
+
   void main() {
     vec3 base = uBaseColor;
     float alpha = uOpacity;
@@ -182,41 +205,51 @@ const TOON_FRAG = /* glsl */ `
       vec3 L = normalize(uLightDir);
       vec3 H = normalize(L + V);
 
-      // Wrap diffuse slightly so silhouettes keep generous comic lit shapes
-      float ndl = dot(N, L) * 0.5 + 0.5 + uShadowOffset;
+      // Subtle hand-painted brush distortion along cel terminator (Mielgo gouache edge!)
+      float stroke = painterlyStroke(vWorldPos.xz + vWorldPos.yy, vUv);
+      float ndl = dot(N, L) * 0.5 + 0.5 + uShadowOffset + (stroke - 0.5) * 0.13;
 
-      // Crisp 3-band stepped Cel shading!
-      float litBand = smoothstep(0.60, 0.65, ndl);
-      float midBand = smoothstep(0.32, 0.37, ndl);
+      // Crisp 3-band stepped Cel shading with watercolor pigment pooling!
+      float litBand = smoothstep(0.58, 0.66, ndl);
+      float midBand = smoothstep(0.30, 0.38, ndl);
+      float pigment = 0.90 + stroke * 0.18;
 
-      vec3 shadowCol = mix(base * uShadowTint * 1.35, uShadowTint, 0.38);
-      vec3 midCol    = mix(base * mix(vec3(1.0), uMidTint, 0.36), base * 0.88, 0.22);
-      vec3 litCol    = base * mix(vec3(1.0), uKeyColor, 0.22) * 1.02;
+      vec3 shadowCol = mix(base * uShadowTint * 1.42, uShadowTint, 0.46) * pigment;
+      vec3 midCol    = mix(base * mix(vec3(1.0), uMidTint, 0.44), base * 0.86, 0.22) * pigment;
+      vec3 litCol    = base * mix(vec3(1.0), uKeyColor, 0.28) * (0.98 + stroke * 0.10);
 
       col = mix(shadowCol, midCol, midBand);
       col = mix(col, litCol, litBand);
 
+      // Subtle magenta/cyan edge bleed on shadow terminator (silkscreen misregistration vibe!)
+      float termBand = (midBand - midBand * midBand) * 4.0;
+      col += vec3(0.45, 0.04, 0.26) * termBand * 0.14 * uHalftoneBoost;
+
       // Ben-Day halftone dots strictly inside shadow & low-mid comic band!
-      float inShadow = (1.0 - midBand) * 0.85 + (midBand - litBand) * 0.32;
+      float inShadow = (1.0 - midBand) * 0.88 + (midBand - litBand) * 0.34;
       if (inShadow > 0.02 && uDotStrength * uHalftoneBoost > 0.01) {
-        float dotRadius = mix(0.18, 0.34, 1.0 - clamp(ndl, 0.0, 1.0));
+        float dotRadius = mix(0.18, 0.35, 1.0 - clamp(ndl, 0.0, 1.0));
         float dots = bendayDot(gl_FragCoord.xy, dotRadius);
-        vec3 dotInk = uShadowTint * 0.38;
+        vec3 dotInk = uShadowTint * 0.34;
         col = mix(col, dotInk, dots * inShadow * uDotStrength * uHalftoneBoost);
       }
 
       // Crisp stepped graphic specular cel highlight (never blow out to bloom white!)
-      float specVal = max(dot(N, H), 0.0);
+      float specVal = max(dot(N, H), 0.0) + (stroke - 0.5) * 0.05;
       float specBand = smoothstep(uSpecSize, uSpecSize + 0.03, specVal);
-      col += mix(uKeyColor, vec3(1.0), 0.35) * specBand * min(uSpecIntensity, 0.26);
+      col += mix(uKeyColor, vec3(1.0), 0.35) * specBand * min(uSpecIntensity, 0.28);
 
-      // Punchy colored Fresnel rim-light (separates silhouettes off the background!)
+      // Punchy high-tension colored Fresnel rim-light (Hong Kong neon cyan/magenta clash!)
       float fres = 1.0 - max(dot(N, V), 0.0);
-      float rimMask = smoothstep(0.62, 0.70, fres) * (0.45 + 0.55 * clamp(dot(N, L) + 0.4, 0.0, 1.0));
-      col += uRimColor * rimMask * uRimStrength * uRimBoost * 0.46;
+      float rimMask = smoothstep(0.58, 0.68, fres) * (0.48 + 0.52 * clamp(dot(N, L) + 0.45, 0.0, 1.0));
+      col += uRimColor * rimMask * uRimStrength * uRimBoost * 0.62;
+
+      // Secondary opposite-side subtle magenta rim bounce on hero silhouettes
+      float oppRim = smoothstep(0.68, 0.78, fres) * smoothstep(0.1, -0.5, dot(N, L));
+      col += vec3(0.95, 0.08, 0.48) * oppRim * uRimBoost * 0.16 * uHalftoneBoost;
 
       // Storm lightning rim flash (crisp highlight, zero nuclear whiteout!)
-      col += vec3(0.55, 0.78, 1.0) * uLightning * (0.14 + 0.32 * fres);
+      col += vec3(0.28, 0.90, 1.0) * uLightning * (0.14 + 0.36 * fres);
 
       // Soft cap lit non-emissive surfaces below bloom threshold so pig & cars stay vivid!
       col = min(col, vec3(0.98));

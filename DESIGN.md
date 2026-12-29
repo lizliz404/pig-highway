@@ -80,6 +80,6 @@ typography:
 | 风格 | 默认 | 渲染与材质 | 天空与路面 | UI 与特效 |
 | --- | :---: | --- | --- | --- |
 | **`REAL`** | ✅ | CC0 GLB + Poly Haven PBR + HDRI PMREM IBL + `AgXToneMapping` | 7 阶域扭曲体积云 + 6-tap 各向异性湿路反射与干胎痕 | 扁平写实高速路牌与克制水花/火花 |
-| **`COMIC`** | 可选 | 3 段赛璐璐 Toon + 旋转 Ben-Day 网点 + 骨骼绑定反面法线描边 | 阶梯渐变漫画天空 + 复古条纹太阳/3D 积云 + 闪电折线 + 赛璐璐路面 | `NoToneMapping`、倾斜漫画字体、硬阴影、速度线与 3D 拟声爆发（`OINK!` / `SKRRR!` / `UNDER IT!` / `BAM!!`） |
+| **`COMIC`** | 可选 | *The Witness* 手绘油画感 3 段赛璐璐 Toon + 旋转 Ben-Day 网点 + 骨骼绑定反面法线描边 + 霓虹品红/酸黄/青色高张力对撞 | 阶梯渐变漫画天空 + 复古条纹太阳/3D 积云 + 闪电折线 + 赛璐璐路面 | `NoToneMapping`、140–200ms 2D 冲击帧（色差撕裂 + 海报化 + FOV 冲击）、倾斜漫画字体、硬阴影、速度线与霓虹拟声爆发（`BOOM!` / `SKRRR!` / `OINK!` / `CLOSE!` / `UNDER IT!` / `SPLAT!`） |
 
-**触发方式**：标题右下角与暂停面板 `STYLE: REAL | COMIC` 按钮（触控 `≥ 48px`，移动端 Active Run 自动隐藏以保持 `≥ 85%` 视野），或任意阶段按 **`T`** 键即时切换。
+**触发方式**：标题右下角与暂停面板无文字 SVG 双图标切换按钮（`40×40px` 桌面 / `48×48px` 触控，对齐 `Sizzle` `ICON_ART_PBR` 球体 ↔ `ICON_ART_CEL` 星芒图标，无 `STYLE:` 文字前缀；移动端 Active Run 自动隐藏以保持 `≥ 85%` 视野），或任意阶段按 **`T`** 键即时切换。

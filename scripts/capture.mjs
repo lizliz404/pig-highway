@@ -144,11 +144,12 @@ async function run() {
     await sleep(550);
     await cdp.shot(resolve(OUT_DIR, 'real-desktop-02-storm-140kg.png'));
 
-    // --- DESKTOP 1366x820: COMIC (live toggle with zero reload!) ---
+    // --- DESKTOP 1366x820: COMIC (live toggle via wordless SVG sparkle button in Pause!) ---
     await cdp.eval(`document.getElementById('btn-pause')?.click();`);
     await sleep(250);
-    await cdp.eval(`document.getElementById('p-style')?.click();`);
+    await cdp.eval(`document.getElementById('p-art-comic')?.click();`);
     await sleep(250);
+    await cdp.shot(resolve(OUT_DIR, 'comic-desktop-00-pause.png'));
     await cdp.eval(`document.getElementById('btn-pause-title')?.click(); window.__PIG_DEBUG__.setWeather('twilight', false);`);
     await sleep(600);
     console.log('desktopComicInit:', JSON.stringify(await cdp.eval(`window.__PIG_DEBUG__?.getState()`)));
@@ -161,6 +162,11 @@ async function run() {
     await cdp.eval(`window.__PIG_DEBUG__.setWeather('sunny', false); window.__PIG_DEBUG__.stageGameplay(58, 846, 45, -1.6, true);`);
     await sleep(450);
     await cdp.shot(resolve(OUT_DIR, 'comic-desktop-03-sunny-58kg-bursts.png'));
+
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(64, 620, 35, -1.55, true); window.__PIG_DEBUG__.triggerImpact(0.95, 2.0, 'UNDER IT!');`);
+    await sleep(160);
+    await cdp.shot(resolve(OUT_DIR, 'comic-desktop-05-witness-impact.png'));
+    await cdp.eval(`window.__PIG_DEBUG__.triggerImpact(0, 0.01);`);
 
     await cdp.eval(`window.__PIG_DEBUG__.stageGameOver(846, 58, 45);`);
     await sleep(400);

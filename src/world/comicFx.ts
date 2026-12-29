@@ -43,31 +43,39 @@ function makeStarburstTexture(text: string, fillHex: string, textHex = '#110c1c'
     ctx.closePath();
   };
 
-  drawBurst(10, 10);
-  ctx.fillStyle = '#110c1c';
+  drawBurst(12, 12);
+  ctx.fillStyle = '#090612';
   ctx.fill();
 
   drawBurst(0, 0);
   ctx.fillStyle = fillHex;
   ctx.fill();
   ctx.lineWidth = 11;
-  ctx.strokeStyle = '#110c1c';
+  ctx.strokeStyle = '#090612';
   ctx.lineJoin = 'miter';
   ctx.stroke();
 
-  // Tilted bold comic lettering with ink stroke + white/dark pop
+  // Tilted ALL-CAPS neo-brutalist comic lettering with silkscreen cyan/magenta misprint echo!
   ctx.save();
   ctx.translate(cx, cy + 4);
   ctx.rotate(-0.08);
-  const fontSize = text.length > 9 ? 52 : text.length > 6 ? 64 : 82;
+  const label = text.toUpperCase();
+  const fontSize = label.length > 9 ? 54 : label.length > 6 ? 68 : 88;
   ctx.font = `900 italic ${fontSize}px "Inter", "Arial Black", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 14;
-  ctx.strokeStyle = '#110c1c';
-  ctx.strokeText(text, 0, 0);
+
+  // Chromatic silkscreen offset shadows (The Witness 2D print registration clash!)
+  ctx.fillStyle = '#00f0ff';
+  ctx.fillText(label, -7, 4);
+  ctx.fillStyle = '#ff1f7a';
+  ctx.fillText(label, 7, -4);
+
+  ctx.lineWidth = 15;
+  ctx.strokeStyle = '#090612';
+  ctx.strokeText(label, 0, 0);
   ctx.fillStyle = textHex === '#110c1c' ? '#fffef2' : textHex;
-  ctx.fillText(text, 0, 0);
+  ctx.fillText(label, 0, 0);
   ctx.restore();
 
   const tex = new CanvasTexture(c);
