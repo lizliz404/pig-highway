@@ -6,10 +6,10 @@
  * - Zero frosted-glass HTML pills! Pure bare outlined road-sign HUD (< 4% screen occlusion).
  */
 import {
-  AgXToneMapping,
   DirectionalLight,
   FogExp2,
   HemisphereLight,
+  NoToneMapping,
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
@@ -34,12 +34,14 @@ import { PigAudio } from './audio/sfx';
 import { PigGameState } from './game';
 import { ROAD_HALF_PLAYABLE_X, canClearObstacle } from './sim/weightEngine';
 import { HeroPig } from './view/pig';
+import { ComicFx } from './world/comicFx';
 import { HighwayParticles } from './world/particles';
 import { detectQualityProfile } from './world/quality';
 import { WetHighwayRoad } from './world/road';
 import { HighwayRoadside } from './world/roadside';
 import { TitleHighwaySign } from './world/signs';
 import { TwilightSky } from './world/sky';
+import { setToonLightning, setToonResolution, updateToonWeather } from './world/toonShader';
 import {
   LivestockTruck,
   acquireObstacle,
@@ -112,11 +114,12 @@ const renderer = new WebGLRenderer({
 renderer.setPixelRatio(quality.pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
-renderer.toneMapping = AgXToneMapping;
-renderer.toneMappingExposure = activeWeather.exposure;
+renderer.toneMapping = NoToneMapping;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = quality.tier !== 'low';
 renderer.localClippingEnabled = false;
 app.appendChild(renderer.domElement);
+setToonResolution(window.innerWidth, window.innerHeight);
 
 const scene = new Scene();
 const fog = new FogExp2(activeWeather.fogColor, activeWeather.fogDensity);
@@ -147,10 +150,11 @@ rimFill.position.set(-10, 9, 18);
 scene.add(rimFill);
 
 const sky = new TwilightSky(scene, renderer, activeWeather);
-const road = new WetHighwayRoad(scene, quality, activeWeather.fogColor, activeWeather.fogDensity);
+const road = new WetHighwayRoad(scene, quality, activeWeather);
 const roadside = new HighwayRoadside(scene);
 const titleSign = new TitleHighwaySign(scene);
 const particles = new HighwayParticles(scene, quality.rainCount, quality.sprayMaxParticles);
+const comicFx = new ComicFx(scene);
 const heroTruck = new LivestockTruck();
 heroTruck.root.rotation.y = Math.PI;
 scene.add(heroTruck.root);
@@ -205,23 +209,33 @@ function applyWeather(id: WeatherId, notify = false): void {
   rimFill.intensity = activeWeather.rimIntensity;
   renderer.toneMappingExposure = activeWeather.exposure;
 
+  updateToonWeather({
+    keyDir: activeWeather.keyPos,
+    keyColor: activeWeather.toonKeyColor,
+    midTint: activeWeather.toonMidTint,
+    shadowTint: activeWeather.toonShadowTint,
+    rimColor: activeWeather.toonRimColor,
+    rimStrength: activeWeather.toonRimStrength,
+    inkColor: activeWeather.toonInkColor,
+    fogColor: activeWeather.fogColor,
+    fogDensity: activeWeather.fogDensity,
+    dotScale: activeWeather.dotScale,
+    dotStrength: activeWeather.dotStrength,
+    lightning: 0,
+  });
+
   sky.applyWeather(scene, activeWeather);
-  road.applyWeather(
-    activeWeather.fogColor,
-    activeWeather.fogDensity,
-    activeWeather.wetness,
-    activeWeather.roadLightMult,
-    activeWeather.roadBaseBrightness,
-    activeWeather.puddleThreshold,
-  );
+  road.applyWeather(activeWeather);
+  roadside.applyWeather(activeWeather);
   particles.applyWeather(
     activeWeather.precipMode,
     activeWeather.rainOpacity,
     activeWeather.rainWindX,
     activeWeather.rainSpeed,
     activeWeather.splashColor,
+    activeWeather.rainColor,
   );
-  setWeatherBeamOpacity(firstPerson ? 0 : activeWeather.beamOpacity);
+  setWeatherBeamOpacity(firstPerson ? 0 : activeWeather.beamOpacity, activeWeather.beamColor);
   if (bloomPass) {
     bloomPass.strength = activeWeather.bloomStrength;
     bloomPass.threshold = activeWeather.bloomThreshold;
@@ -280,24 +294,31 @@ game.events = {
     const sp = new Vector3();
     heroTruck.latchSparkAnchor.getWorldPosition(sp);
     particles.emitSparks(sp.x, sp.y, sp.z, 28);
+    comicFx.pop('CLANK!', sp.x, sp.y + 0.8, sp.z, '#ff5436', 2.8, 0.72);
   },
   onSplashImpact: (x, z, power, ring) => {
     audio.playSplash(power);
-    if (ring) audio.playOink(1.18);
-    particles.emitSplash(x, 0.05, z, Math.round(28 * power), power, ring && activeWeather.wetness > 0.2);
+    if (ring) {
+      audio.playOink(1.18);
+      comicFx.pop('OINK!', x, 1.45, z, '#ff7aa8', 2.8, 0.82);
+    }
+    particles.emitSplash(x, 0.05, z, Math.round(24 * power), power, ring && activeWeather.wetness > 0.2);
   },
   onGuardrailScrape: (x) => {
     audio.playLatchClang();
     particles.emitSparks(x + Math.sign(x) * 0.4, 0.5, 0, 10);
+    comicFx.pop('SKRRR!', x, 1.3, 0, '#ffe438', 2.1, 0.55);
   },
   onJump: () => {
     audio.playJump();
     audio.playOink(1.15 + game.physics.jumpTier * 0.12);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 10, 0.45, false);
+    comicFx.pop(game.physics.jumpTier >= 3 ? 'WOOSH!' : 'OINK!', game.pigX, game.pigY + 1.55, game.pigZ, '#5effa8', 2.2, 0.6);
   },
   onSlide: () => {
     audio.playSlide();
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 12, 0.45, false);
+    comicFx.pop('SKRRR!', game.pigX, 1.15, game.pigZ, '#47e8ff', 2.2, 0.58);
   },
   onCloseCall: (pts, tag, kgLost, x, y) => {
     audio.playCloseCallHorn(tag === 'under_semi');
@@ -306,12 +327,19 @@ game.events = {
       tag === 'under_semi' ? `UNDER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : tag === 'vault' ? `OVER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : `CLOSE +${pts}  -${kgLost.toFixed(1)}KG`;
+    const burst =
+      tag === 'under_semi' ? 'UNDER IT!'
+      : tag === 'vault' ? 'WOOSH!'
+      : `CLOSE +${pts}!`;
+    comicFx.pop(burst, x + 0.6, y + 1.65, game.pigZ - 0.5, tag === 'under_semi' ? '#ffe438' : '#ff6fa0', 2.65, 0.78);
+    comicFx.pop(`-${kgLost.toFixed(1)} KG!`, x - 0.65, y + 2.35, game.pigZ - 0.8, '#5effa8', 2.1, 0.76);
     showCallout(label);
   },
   onMilestone: (_kg, label) => {
     audio.playWeightMilestone();
     audio.playOink(1.36);
     particles.emitSweat(game.pigX, game.pigY + 0.6, game.pigZ, 22);
+    comicFx.pop(`${_kg} KG!`, game.pigX, game.pigY + 2.1, game.pigZ - 1.0, '#ffe438', 3.0, 0.92);
     showCallout(label);
   },
   onCrash: () => {
@@ -320,6 +348,7 @@ game.events = {
     audio.playCrash();
     particles.emitSparks(game.pigX, 0.6, game.pigZ, 20);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 22, 0.85, activeWeather.wetness > 0.2);
+    comicFx.pop('BAM!!', game.pigX, 1.8, game.pigZ, '#ff3b52', 3.4, 0.95);
     updateGameOverUI();
   },
   onIdleOink: () => audio.playOink(0.95),
@@ -331,6 +360,7 @@ game.events = {
   onClearObstacles: () => {
     clearAllObstacles();
     particles.clearBursts();
+    comicFx.clear();
   },
   onSeedOncomingReveal: () => seedRevealTraffic(),
 };
@@ -402,7 +432,7 @@ function toggleCameraMode(): void {
   firstPerson = !firstPerson;
   pig.fpvRig.visible = firstPerson && game.phase === 'playing';
   pig.root.visible = !(firstPerson && game.phase === 'playing');
-  setWeatherBeamOpacity(firstPerson ? 0 : activeWeather.beamOpacity);
+  setWeatherBeamOpacity(firstPerson ? 0 : activeWeather.beamOpacity, activeWeather.beamColor);
   syncToggleLabels();
 }
 
@@ -556,6 +586,7 @@ function handleViewportResize(): void {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
+  setToonResolution(w, h);
   if (composer) composer.setSize(w, h);
   if (bloomPass) bloomPass.resolution.set(w * 0.5, h * 0.5);
 }
@@ -780,6 +811,13 @@ function updateHUD(dt: number): void {
 
   const combinedFlash = Math.max(game.flashAlpha, lightningFlash * 0.24);
   flashEl.style.opacity = combinedFlash > 0.01 ? combinedFlash.toFixed(3) : '0';
+
+  // Drive graphic anime speed-lines ring around screen edges as pig accelerates toward 52 kg!
+  const speedLineAmt =
+    game.phase === 'playing'
+      ? Math.max(0, Math.min(0.44, 0.08 + game.physics.leanness * 0.34 + (game.slideBlend > 0.25 ? 0.14 : 0)))
+      : 0;
+  document.documentElement.style.setProperty('--speedline-opacity', speedLineAmt.toFixed(3));
 }
 
 let lastTime = performance.now();
@@ -808,8 +846,10 @@ function animate(now: number): void {
     }
     lightningFlash = Math.max(0, lightningFlash - rawDt * 3.8);
     sky.setLightning(lightningFlash);
+    setToonLightning(lightningFlash * 0.85);
   } else {
     lightningFlash = 0;
+    setToonLightning(0);
   }
 
   titleSign.update(effDt, game.phase !== 'title', scrollSpeed);
@@ -834,6 +874,17 @@ function animate(now: number): void {
         : 'running')
       : 'running';
 
+  let panic = 0;
+  if (game.phase === 'playing') {
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      if (o.z < 2 && o.z > -24 && Math.abs(o.x - game.pigX) < 3.6) {
+        const threat = Math.max(0, 1 - Math.abs(o.z) / 24) * (o.kind === 'semi' ? 1.2 : 0.85);
+        if (threat > panic) panic = threat;
+      }
+    }
+  }
+
   pig.update(effDt, {
     fatness: prof.fatness,
     trotCadence: prof.trotCadence,
@@ -845,6 +896,7 @@ function animate(now: number): void {
     isSliding: game.isSliding,
     slideBlend: game.slideBlend,
     isAirborne: game.isAirborne,
+    panic: Math.min(1, panic),
     mode: pigMode,
     tumbleProgress: Math.max(0, Math.min(1, (game.introTime - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME))),
   });
@@ -865,6 +917,7 @@ function animate(now: number): void {
   roadside.update(effDt, scrollSpeed);
   updateTraffic(effDt);
   particles.update(effDt, scrollSpeed);
+  comicFx.update(effDt);
 
   updateCamera(rawDt);
   sky.update(effDt, camera.position);
@@ -896,7 +949,7 @@ requestAnimationFrame(animate);
   }),
   setWeather: (id: WeatherId, triggerLightning = false) => {
     applyWeather(id, false);
-    if (triggerLightning) { lightningFlash = 0.85; sky.setLightning(0.85); }
+    if (triggerLightning) { lightningFlash = 0.85; sky.setLightning(0.85); setToonLightning(0.7); }
   },
   setIntroOrbit: (introTime: number, orbitRad: number, pigY = 0.4) => {
     particles.clearBursts();
@@ -933,7 +986,14 @@ requestAnimationFrame(animate);
     obstacles.push(o1, o2, o3, o4);
     scene.add(o1.mesh, o2.mesh, o3.mesh, o4.mesh);
     syncBodyStateClass();
-    if (closeCount > 0) showCallout('UNDER IT +10  -4.6KG');
+    if (closeCount > 0) {
+      showCallout('UNDER IT +10  -4.6KG');
+      comicFx.pop('UNDER IT!', xPos + 1.5, 2.05, -2.2, '#ffe438', 3.0, 2.4);
+      comicFx.pop('-4.6 KG!', xPos - 1.6, 2.55, -2.4, '#5effa8', 2.4, 2.4);
+      comicFx.pop('SKRRR!', xPos + 0.4, 1.35, -1.2, '#47e8ff', 2.3, 2.4);
+    } else if (weightKg >= 120) {
+      comicFx.pop('OINK!', xPos + 1.6, 2.0, -2.2, '#ff7aa8', 2.6, 2.4);
+    }
   },
   stageGameOver: (meters: number, weightKg: number, closeCount: number) => {
     titleOverlay.classList.add('hidden');

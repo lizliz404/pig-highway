@@ -15,11 +15,13 @@ import {
   ExtrudeGeometry,
   Group,
   Mesh,
-  MeshStandardMaterial,
   PlaneGeometry,
+  ShaderMaterial,
   Shape,
   type Scene,
 } from 'three';
+import { addInkOutline, createToonMaterial } from './toonShader';
+import type { WeatherPreset } from './weather';
 import {
   BILLBOARD_MESSAGES,
   BILLBOARD_SPACING,
@@ -48,26 +50,33 @@ export class HighwayRoadside {
   private readonly billboardGroups: Group[] = [];
   private readonly sortedLampScratch: Group[] = [];
   private readonly lampResults: StreetlightPos[] = [];
+  private readonly vergeMat: ShaderMaterial;
+  private readonly hillNearMat: ShaderMaterial;
+  private readonly hillFarMat: ShaderMaterial;
 
   private readonly totalLampSpan = STREETLIGHT_COUNT * STREETLIGHT_SPACING;
 
   constructor(scene: Scene) {
     const concreteTex = createConcreteTexture();
-    const concreteMat = new MeshStandardMaterial({ map: concreteTex, color: 0x7b7e82, roughness: 0.88, metalness: 0.05 });
-    const bridgeConcreteMat = new MeshStandardMaterial({ map: concreteTex, color: 0x5c6066, roughness: 0.84, metalness: 0.06 });
-    const steelMat = new MeshStandardMaterial({ color: 0x59626c, roughness: 0.42, metalness: 0.78 });
-    const darkSteelMat = new MeshStandardMaterial({ color: 0x222830, roughness: 0.52, metalness: 0.68 });
-    const earthMat = new MeshStandardMaterial({ color: 0x121619, roughness: 0.96, metalness: 0.02 });
-    const sodiumBulbMat = new MeshStandardMaterial({
-      color: 0xffe4ad,
-      emissive: 0xffa638,
-      emissiveIntensity: 3.1,
-      roughness: 0.12,
+    const concreteMat = createToonMaterial({ map: concreteTex, color: 0x9aa4c2, rimBoost: 0.75 });
+    const bridgeConcreteMat = createToonMaterial({ map: concreteTex, color: 0x7682a6, rimBoost: 0.7 });
+    const steelMat = createToonMaterial({ color: 0x627399, rimBoost: 0.9, specIntensity: 0.3 });
+    const darkSteelMat = createToonMaterial({ color: 0x262d47, rimBoost: 0.6 });
+    this.vergeMat = createToonMaterial({ color: 0x32184a, rimBoost: 0.15, halftoneBoost: 0.65 });
+    this.hillNearMat = createToonMaterial({ color: 0x281345, rimBoost: 0.3, halftoneBoost: 0.8 });
+    this.hillFarMat = createToonMaterial({ color: 0x461c63, rimBoost: 0.2, halftoneBoost: 0.6 });
+    const earthMat = this.vergeMat;
+    const sodiumBulbMat = createToonMaterial({
+      color: 0xffe46b,
+      emissive: 0xffb830,
+      emissiveIntensity: 1.4,
+      unlit: true,
     });
-    const redMarkerMat = new MeshStandardMaterial({
-      color: 0xff4433,
-      emissive: 0xff3322,
-      emissiveIntensity: 2.0,
+    const redMarkerMat = createToonMaterial({
+      color: 0xff3b52,
+      emissive: 0xff2644,
+      emissiveIntensity: 1.25,
+      unlit: true,
     });
 
     // Sculpted Jersey barrier profile (extruded cleanly along Z!)
@@ -93,6 +102,7 @@ export class HighwayRoadside {
       const barrier = new Mesh(jerseyGeo, concreteMat);
       barrier.position.set(side * (GUARDRAIL_X + 0.18), 0, 0);
       barrier.receiveShadow = true;
+      addInkOutline(barrier, 0.036, 0.10, 125);
       scene.add(barrier);
 
       // Metallic W-beam guardrail bolted slightly inner edge
@@ -144,12 +154,12 @@ export class HighwayRoadside {
 
     // Textured overhead motorway truss gantries (ZERO blank green rectangles!)
     const gantrySignTex = createHighwaySignTexture('I-95 NORTH', 'WATCH FOR LIVESTOCK ↑', 'EXIT 52');
-    const gantrySignMat = new MeshStandardMaterial({
+    const gantrySignMat = createToonMaterial({
       map: gantrySignTex,
       emissiveMap: gantrySignTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.32,
-      roughness: 0.44,
+      emissiveIntensity: 0.22,
+      unlit: true,
     });
 
     for (let i = 0; i < 3; i++) {
@@ -219,15 +229,16 @@ export class HighwayRoadside {
       postR.position.set(2.2, 3.1, 0);
 
       const tex = createBillboardTexture(msg.line1, msg.line2, msg.accent, msg.bg);
-      const faceMat = new MeshStandardMaterial({
+      const faceMat = createToonMaterial({
         map: tex,
         emissiveMap: tex,
         emissive: 0xffffff,
-        emissiveIntensity: 0.78,
-        roughness: 0.38,
+        emissiveIntensity: 0.25,
+        unlit: true,
       });
       const backing = new Mesh(new BoxGeometry(7.6, 3.2, 0.3), darkSteelMat);
       backing.position.set(0, 6.4, 0);
+      addInkOutline(backing, 0.055, 0.14, 150);
       const face = new Mesh(new PlaneGeometry(7.35, 3.0), faceMat);
       face.position.set(0, 6.4, 0.18);
 
@@ -239,7 +250,7 @@ export class HighwayRoadside {
 
     // Organic layered distant horizon treeline & rolling ridge silhouettes (both +Z Title & -Z Play!)
     // ZERO ConeGeometry triangles!
-    const buildRidgeRibbon = (zCenter: number, xOffset: number, depthLen: number, maxH: number, seed: number, colorHex: number): Mesh => {
+    const buildRidgeRibbon = (zCenter: number, xOffset: number, depthLen: number, maxH: number, seed: number, mat: ShaderMaterial): Mesh => {
       const shape = new Shape();
       shape.moveTo(0, -1);
       const steps = 64;
@@ -259,22 +270,19 @@ export class HighwayRoadside {
 
       const geo = new ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: false });
       geo.rotateY(Math.PI / 2); // stretch along Z axis!
-      const mat = new MeshStandardMaterial({ color: colorHex, roughness: 0.98, metalness: 0.0 });
       const mesh = new Mesh(geo, mat);
       mesh.position.set(xOffset, 0, zCenter + depthLen * 0.5);
       return mesh;
     };
 
     for (const side of [-1, 1]) {
-      // Near organic treeline silhouette (spans both behind Title truck +Z and far down Play -Z!)
-      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 18), 460, 12.5, side === 1 ? 1.3 : 4.2, 0x0e1318));
-      // Distant taller mountain/hill ridge layer for rich depth parallax
-      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 46), 480, 26.0, side === 1 ? 2.7 : 5.9, 0x131922));
+      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 18), 460, 12.5, side === 1 ? 1.3 : 4.2, this.hillNearMat));
+      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 46), 480, 26.0, side === 1 ? 2.7 : 5.9, this.hillFarMat));
     }
 
-    // Subtle distant twilight valley/town pinprick lights (keeps dusk/storm mountains alive, not dead black!)
-    const townLightWarm = new MeshStandardMaterial({ color: 0xffd596, emissive: 0xffad42, emissiveIntensity: 2.2 });
-    const townLightCool = new MeshStandardMaterial({ color: 0xd0e6ff, emissive: 0x8fbaff, emissiveIntensity: 1.8 });
+    // Subtle distant twilight valley/town pinprick lights
+    const townLightWarm = createToonMaterial({ color: 0xffe46b, emissive: 0xffb830, emissiveIntensity: 1.4, unlit: true });
+    const townLightCool = createToonMaterial({ color: 0x9cf0ff, emissive: 0x52c4ff, emissiveIntensity: 1.25, unlit: true });
     const pinGeo = new BoxGeometry(0.45, 0.32, 0.45);
     for (let i = 0; i < 64; i++) {
       const side = i % 2 === 0 ? -1 : 1;
@@ -285,6 +293,12 @@ export class HighwayRoadside {
       pin.position.set(lx, ly, lz);
       scene.add(pin);
     }
+  }
+
+  applyWeather(preset: WeatherPreset): void {
+    this.vergeMat.uniforms.uBaseColor.value.setHex(preset.vergeColor);
+    this.hillNearMat.uniforms.uBaseColor.value.setHex(preset.hillNearColor);
+    this.hillFarMat.uniforms.uBaseColor.value.setHex(preset.hillFarColor);
   }
 
   update(dt: number, speed: number): void {

@@ -16,17 +16,17 @@ import {
   CanvasTexture,
   ConeGeometry,
   CylinderGeometry,
+  DoubleSide,
   ExtrudeGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshPhysicalMaterial,
-  MeshStandardMaterial,
   PlaneGeometry,
   Shape,
   Sprite,
   SpriteMaterial,
 } from 'three';
+import { addInkOutline, createToonMaterial } from './toonShader';
 
 function createGlareSpriteTexture(): CanvasTexture {
   const c = document.createElement('canvas');
@@ -77,97 +77,106 @@ export interface VehicleObstacle {
   wheels: Mesh[];
 }
 
-// Module-level shared textures, materials & sculpted geometries (allocated ONCE, zero runtime leaks!)
+// Module-level shared stylized Toon materials & sculpted geometries (allocated ONCE, zero runtime leaks!)
 const SHARED = (() => {
-  const wheelMat = new MeshStandardMaterial({ color: 0x15171b, roughness: 0.88, metalness: 0.06 });
-  const rimMat = new MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.24, metalness: 0.86 });
-  const wheelWellMat = new MeshStandardMaterial({ color: 0x0a0b0d, roughness: 0.96, metalness: 0.02 });
-  const glassMat = new MeshPhysicalMaterial({
-    color: 0x111a26,
-    roughness: 0.08,
-    metalness: 0.30,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
+  const wheelMat = createToonMaterial({ color: 0x222036, rimBoost: 0.5, specIntensity: 0.1 });
+  const rimMat = createToonMaterial({ color: 0xf0f4ff, rimBoost: 0.8, specIntensity: 0.45 });
+  const wheelWellMat = new MeshBasicMaterial({ color: 0x110c1c });
+  const glassMat = createToonMaterial({
+    color: 0x2a6fb0,
+    emissive: 0x4cc9ff,
+    emissiveIntensity: 0.16,
+    rimBoost: 1.3,
+    specIntensity: 0.65,
+    specSize: 0.86,
   });
-  const chromeMat = new MeshStandardMaterial({ color: 0xd0d7de, roughness: 0.16, metalness: 0.94 });
-  const darkMetal = new MeshStandardMaterial({ color: 0x22262c, roughness: 0.56, metalness: 0.62 });
-  const headlightMat = new MeshStandardMaterial({
-    color: 0xfff5dc,
-    emissive: 0xffe8be,
-    emissiveIntensity: 2.35,
-    roughness: 0.1,
-  });
-  const warmHeadlightMat = new MeshStandardMaterial({
-    color: 0xffe0a4,
-    emissive: 0xffbe62,
-    emissiveIntensity: 2.15,
-    roughness: 0.1,
-  });
-  const taillightMat = new MeshStandardMaterial({
-    color: 0xff3b2f,
-    emissive: 0xff281a,
-    emissiveIntensity: 2.4,
-    roughness: 0.15,
-  });
-  const amberMat = new MeshStandardMaterial({
-    color: 0xffa620,
-    emissive: 0xff9100,
-    emissiveIntensity: 2.05,
-    roughness: 0.15,
-  });
+  const chromeMat = createToonMaterial({ color: 0xe6f0ff, rimBoost: 1.1, specIntensity: 0.55, specSize: 0.84 });
+  const darkMetal = createToonMaterial({ color: 0x2f314d, rimBoost: 0.7, specIntensity: 0.22 });
+  const headlightMat = createToonMaterial({ color: 0xfff8c4, emissive: 0xffe46b, emissiveIntensity: 1.55, unlit: true });
+  const warmHeadlightMat = createToonMaterial({ color: 0xffe57f, emissive: 0xffb830, emissiveIntensity: 1.45, unlit: true });
+  const taillightMat = createToonMaterial({ color: 0xff3b52, emissive: 0xff2644, emissiveIntensity: 1.65, unlit: true });
+  const amberMat = createToonMaterial({ color: 0xffb824, emissive: 0xff9e00, emissiveIntensity: 1.4, unlit: true });
   const beamMat = new SpriteMaterial({
     map: createGlareSpriteTexture(),
-    color: 0xffe4b8,
+    color: 0xffe896,
     transparent: true,
     opacity: 0.55,
     blending: AdditiveBlending,
     depthWrite: false,
   });
+  function createBeamFadeTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0.85)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.34)');
+  grad.addColorStop(0.85, 'rgba(255,255,255,0.06)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const BEAM_FADE_TEX = createBeamFadeTexture();
+
+const fogBeamConeMat = new MeshBasicMaterial({
+    color: 0xffc852,
+    alphaMap: BEAM_FADE_TEX,
+    transparent: true,
+    opacity: 0.22,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    depthWrite: false,
+  });
   const shadowMat = new MeshBasicMaterial({
     map: createContactShadowTexture(),
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.78,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
 
-  const hazardMat = new MeshStandardMaterial({ map: createHazardStripeTexture(), roughness: 0.52 });
-  const slideTex = createSlideBannerTexture(); // cached ONCE (fixes duplicate texture leak!)
-  const slideBannerMat = new MeshStandardMaterial({
+  const hazardMat = createToonMaterial({ map: createHazardStripeTexture(), rimBoost: 0.8, unlit: false });
+  const slideTex = createSlideBannerTexture();
+  const slideBannerMat = createToonMaterial({
     map: slideTex,
     emissiveMap: slideTex,
-    emissive: 0xffbe33,
-    emissiveIntensity: 1.45,
-    roughness: 0.35,
+    emissive: 0xffd042,
+    emissiveIntensity: 0.55,
+    unlit: true,
   });
-  const woodMat = new MeshStandardMaterial({ map: createWoodSlatTexture(), roughness: 0.84 });
-  const stencilMat = new MeshStandardMaterial({ map: createLivestockStencilTexture(), roughness: 0.72 });
-  const concreteMat = new MeshStandardMaterial({ map: createConcreteTexture(), color: 0x868a90, roughness: 0.9 });
-  const heroPlateMat = new MeshStandardMaterial({ map: createPlateTexture('OINK 140'), roughness: 0.45 });
+  const woodMat = createToonMaterial({ map: createWoodSlatTexture(), color: 0xdf9b5a, rimBoost: 0.9, shadowOffset: 0.08 });
+  const stencilMat = createToonMaterial({ map: createLivestockStencilTexture(), rimBoost: 0.85, shadowOffset: 0.08 });
+  const concreteMat = createToonMaterial({ map: createConcreteTexture(), color: 0xbac4d8, rimBoost: 0.85 });
+  const heroPlateMat = createToonMaterial({ map: createPlateTexture('OINK 140'), unlit: true });
   const npcPlateMats = [
-    new MeshStandardMaterial({ map: createPlateTexture('HWY 95'), roughness: 0.45 }),
-    new MeshStandardMaterial({ map: createPlateTexture('FAST 88', '#e5e8ee'), roughness: 0.45 }),
-    new MeshStandardMaterial({ map: createPlateTexture('DUSK 24', '#ece4cf'), roughness: 0.45 }),
+    createToonMaterial({ map: createPlateTexture('HWY 95'), unlit: true }),
+    createToonMaterial({ map: createPlateTexture('FAST 88', '#f2f6ff'), unlit: true }),
+    createToonMaterial({ map: createPlateTexture('ZAP 24', '#fff0a8'), unlit: true }),
   ];
-  const coneMat = new MeshStandardMaterial({ color: 0xe6511c, roughness: 0.46, emissive: 0x441200, emissiveIntensity: 0.22 });
-  const coneStripeMat = new MeshStandardMaterial({ color: 0xeaecef, emissive: 0xd0d4d8, emissiveIntensity: 0.30, roughness: 0.34 });
+  const coneMat = createToonMaterial({ color: 0xff5a1f, emissive: 0xff3c00, emissiveIntensity: 0.16, rimBoost: 1.25 });
+  const coneStripeMat = createToonMaterial({ color: 0xffffff, unlit: true });
 
-  // Metallic sculpted vehicle paint pools
-  const sedanPaints = [0x213d59, 0x69222b, 0x262b33, 0x9aa2ab, 0x1e3f38, 0x5c4228].map(
-    (c) => new MeshPhysicalMaterial({ color: c, roughness: 0.26, metalness: 0.48, clearcoat: 0.86, clearcoatRoughness: 0.14 }),
+  // Bold Jet-Set-Radio / Hi-Fi Rush comic vehicle paint pools!
+  const sedanPaints = [0x00c2ff, 0xff3366, 0xffc824, 0x38e58d, 0x8a4fff, 0xff7038].map(
+    (c) => createToonMaterial({ color: c, rimBoost: 1.25, specIntensity: 0.45, specSize: 0.88 }),
   );
-  const vanPaints = [0xc2c8ce, 0x26384b, 0x4a5258, 0x8e969e].map(
-    (c) => new MeshPhysicalMaterial({ color: c, roughness: 0.34, metalness: 0.22, clearcoat: 0.58 }),
+  const vanPaints = [0xfff6e5, 0x3399ff, 0xff9f1c, 0x2ec4b6].map(
+    (c) => createToonMaterial({ color: c, rimBoost: 1.15, specIntensity: 0.35, specSize: 0.90 }),
   );
-  const semiPaints = [0x263f52, 0x353b44, 0x47342e].map(
-    (c) => new MeshPhysicalMaterial({ color: c, roughness: 0.38, metalness: 0.36, clearcoat: 0.52 }),
+  const semiPaints = [0x2a5bff, 0x454f7a, 0xff5436].map(
+    (c) => createToonMaterial({ color: c, rimBoost: 1.2, specIntensity: 0.32, specSize: 0.90 }),
   );
-  const cabPaint = new MeshPhysicalMaterial({
-    color: 0x852929,
-    roughness: 0.32,
-    metalness: 0.32,
-    clearcoat: 0.72,
+  const cabPaint = createToonMaterial({
+    color: 0xff334b,
+    rimBoost: 1.3,
+    specIntensity: 0.42,
+    specSize: 0.87,
   });
 
   // --- Sculpted ExtrudeGeometry Profiles (beveled curved automotive bodies!) ---
@@ -259,7 +268,7 @@ const SHARED = (() => {
 
   return {
     wheelMat, rimMat, wheelWellMat, glassMat, chromeMat, darkMetal,
-    headlightMat, warmHeadlightMat, taillightMat, amberMat, beamMat, shadowMat,
+    headlightMat, warmHeadlightMat, taillightMat, amberMat, beamMat, fogBeamConeMat, shadowMat,
     hazardMat, slideBannerMat, woodMat, stencilMat, concreteMat,
     heroPlateMat, npcPlateMats, coneMat, coneStripeMat,
     sedanPaints, vanPaints, semiPaints, cabPaint,
@@ -268,11 +277,14 @@ const SHARED = (() => {
   };
 })();
 
-export function setWeatherBeamOpacity(opacity: number): void {
-  // Scale radial lens glare sprite intensity softly per weather (0 in bright sunny noon!)
-  const scaled = Math.min(0.88, opacity * 10.5);
+export function setWeatherBeamOpacity(opacity: number, beamColorHex = 0xffc852): void {
+  const scaled = Math.min(0.9, opacity * 1.9);
   SHARED.beamMat.opacity = scaled;
+  SHARED.beamMat.color.setHex(beamColorHex);
   SHARED.beamMat.visible = scaled > 0.01;
+  SHARED.fogBeamConeMat.opacity = Math.min(0.18, opacity * 0.36);
+  SHARED.fogBeamConeMat.color.setHex(beamColorHex);
+  SHARED.fogBeamConeMat.visible = opacity > 0.08;
 }
 
 function addContactShadow(parent: Group, width: number, length: number): void {
@@ -298,7 +310,7 @@ function addWheel(parent: Group, wheels: Mesh[], x: number, y: number, z: number
   wheels.push(w);
 }
 
-function addBox(parent: Group, mat: MeshStandardMaterial | MeshPhysicalMaterial, x: number, y: number, z: number, sx: number, sy: number, sz: number): Mesh {
+function addBox(parent: Group, mat: ReturnType<typeof createToonMaterial> | MeshBasicMaterial, x: number, y: number, z: number, sx: number, sy: number, sz: number): Mesh {
   const m = new Mesh(SHARED.unitBox, mat);
   m.position.set(x, y, z);
   m.scale.set(sx, sy, sz);
@@ -306,13 +318,18 @@ function addBox(parent: Group, mat: MeshStandardMaterial | MeshPhysicalMaterial,
   return m;
 }
 
-function addHeadlightBeam(parent: Group, x: number, y: number, z: number, _length: number, radius: number): void {
-  // Soft radial Mie-scattered lens glare sprite (NO hard paper-triangle cones!)
+function addHeadlightBeam(parent: Group, x: number, y: number, z: number, length: number, radius: number): void {
   const sprite = new Sprite(SHARED.beamMat);
   sprite.position.set(x, y, z + 0.14);
-  const s = radius * 2.15;
-  sprite.scale.set(s * 1.35, s * 0.85, 1);
+  const s = radius * 2.0;
+  sprite.scale.set(s * 1.25, s * 0.85, 1);
   parent.add(sprite);
+
+  // Stylized graphic headlight beam cone (vivid in fog & storm, hidden in sunny!)
+  const cone = new Mesh(SHARED.beamGeo, SHARED.fogBeamConeMat);
+  cone.position.set(x, y - 0.15, z + length * 0.45);
+  cone.scale.set(radius * 0.85, radius * 0.52, length);
+  parent.add(cone);
 }
 
 /** Hero Livestock Transport Truck (sculpted cab + open slatted wooden trailer + hinged tailgate!) */
@@ -380,10 +397,14 @@ export class LivestockTruck {
     this.latchSparkAnchor.position.set(1.18, 1.98, 2.66);
     this.bodyGroup.add(this.latchSparkAnchor);
 
-    // Sculpted beveled cab
+    // Sculpted beveled cab with bold comic ink outline!
     const cab = new Mesh(SHARED.cabGeo, SHARED.cabPaint);
     cab.position.set(0, 0, -3.9);
+    addInkOutline(cab, 0.045, 0.12, 130);
     this.bodyGroup.add(cab);
+    // Ink outline around trailer wood body framing
+    const trailerBox = addBox(this.bodyGroup, SHARED.woodMat, 0, 1.98, -2.65, 2.5, 2.05, 0.12);
+    addInkOutline(trailerBox, 0.036, 0.1, 130);
     const wind = addBox(this.bodyGroup, SHARED.glassMat, 0, 1.92, -5.22, 1.98, 0.68, 0.12);
     wind.rotation.x = 0.42;
     addBox(this.bodyGroup, SHARED.chromeMat, 0, 1.10, -6.48, 1.4, 0.42, 0.08);
@@ -415,6 +436,7 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
     const paint = SHARED.sedanPaints[Math.abs(seed) % SHARED.sedanPaints.length];
     const body = new Mesh(SHARED.sedanBodyGeo, paint);
     body.castShadow = true;
+    addInkOutline(body, 0.036, 0.11, 120);
     g.add(body);
     addContactShadow(g, 2.85, 5.25);
 
@@ -456,6 +478,7 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
     const paint = SHARED.vanPaints[Math.abs(seed) % SHARED.vanPaints.length];
     const body = new Mesh(SHARED.vanBodyGeo, paint);
     body.castShadow = true;
+    addInkOutline(body, 0.040, 0.12, 125);
     g.add(body);
     addContactShadow(g, 3.1, 6.2);
 
@@ -488,7 +511,9 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
   if (kind === 'semi') {
     const bodyMat = SHARED.semiPaints[Math.abs(seed) % SHARED.semiPaints.length];
     addContactShadow(g, 3.8, 7.6);
-    addBox(g, bodyMat, 0, 2.38, 0, 2.58, 2.38, 6.2).castShadow = true;
+    const semiBody = addBox(g, bodyMat, 0, 2.38, 0, 2.58, 2.38, 6.2);
+    semiBody.castShadow = true;
+    addInkOutline(semiBody, 0.025, 0.055, 135);
 
     for (const rx of [-0.96, -0.48, 0, 0.48, 0.96]) {
       addBox(g, SHARED.chromeMat, rx, 2.58, 3.11, 0.07, 1.55, 0.06);
@@ -533,6 +558,7 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
     addContactShadow(g, 2.9, 1.3);
     const slab = new Mesh(SHARED.hurdleGeo, SHARED.concreteMat);
     slab.castShadow = true;
+    addInkOutline(slab, 0.036, 0.10, 120);
     g.add(slab);
     addBox(g, SHARED.hazardMat, 0, 1.18, 0, 2.42, 0.24, 0.14);
     for (const bx of [-0.92, 0.92]) {
@@ -571,6 +597,7 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
     const cone = new Mesh(SHARED.coneGeo, SHARED.coneMat);
     cone.position.set(cx, 0.38, 0.18);
     cone.castShadow = true;
+    addInkOutline(cone, 0.026, 0.075, 100);
     const stripe = new Mesh(SHARED.coneStripeGeo, SHARED.coneStripeMat);
     stripe.position.set(cx, 0.44, 0.18);
     g.add(cone, stripe);

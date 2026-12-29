@@ -17,8 +17,8 @@ import {
   Group,
   LatheGeometry,
   Mesh,
-  MeshPhysicalMaterial,
-  MeshStandardMaterial,
+  MeshBasicMaterial,
+  ShaderMaterial,
   Shape,
   SphereGeometry,
   TorusGeometry,
@@ -26,7 +26,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { createPigSkinTexture } from './textures';
+import { addInkOutline, createToonMaterial } from '../world/toonShader';
 
 export interface PigAnimState {
   fatness: number;
@@ -39,6 +39,7 @@ export interface PigAnimState {
   isSliding: boolean;
   slideBlend: number;
   isAirborne: boolean;
+  panic?: number; // 0..1 when oncoming semi/traffic is dangerously close!
   mode: 'truck_idle' | 'tumble' | 'belly_slide' | 'running' | 'crashed';
   tumbleProgress: number;
 }
@@ -65,52 +66,50 @@ export class HeroPig {
   private readonly legFR: LegRig;
   private readonly legBL: LegRig;
   private readonly legBR: LegRig;
-  private readonly skinMat: MeshPhysicalMaterial;
+  private readonly skinMat: ShaderMaterial;
   private readonly headbandGroup: Group;
+  private readonly eyeGroups: Group[] = [];
+  private readonly browMeshes: Mesh[] = [];
+  private readonly sweatDrops: Mesh[] = [];
+  private prevAirborne = false;
+  private squashAmt = 0;
 
   private trotPhase = 0;
 
   constructor() {
     this.root.add(this.bodyPivot);
 
-    const skinTex = createPigSkinTexture();
-    // Warm healthy pink dermis with subtle wet-sheen & emissive lift (never muddy purple in Storm!)
-    this.skinMat = new MeshPhysicalMaterial({
-      map: skinTex,
-      color: 0xfac8d2,
-      emissive: 0x4d1828,
-      emissiveIntensity: 0.34,
-      roughness: 0.56,
-      metalness: 0.0,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.38,
-      sheen: 0.32,
-      sheenColor: 0xffd2de,
+    // Vibrant animated-movie coral-pink Toon skin + Ben-Day shadow dots + crisp rim!
+    this.skinMat = createToonMaterial({
+      color: 0xff8ab8,
+      emissive: 0xff3b7a,
+      emissiveIntensity: 0.05,
+      rimBoost: 0.95,
+      specIntensity: 0.18,
+      specSize: 0.90,
+      shadowOffset: 0.06,
+      halftoneBoost: 1.25,
     });
 
-    const snoutMat = new MeshStandardMaterial({
-      color: 0xe6849c,
-      emissive: 0x2e0b16,
-      emissiveIntensity: 0.2,
-      roughness: 0.42,
-      metalness: 0.02,
+    const snoutMat = createToonMaterial({
+      color: 0xff6e9f,
+      rimBoost: 1.1,
+      specIntensity: 0.25,
+      specSize: 0.86,
+      shadowOffset: 0.08,
     });
 
-    const hoofMat = new MeshStandardMaterial({
-      color: 0x2b201e,
-      roughness: 0.62,
-      metalness: 0.06,
+    const hoofMat = createToonMaterial({
+      color: 0x2a1c30,
+      rimBoost: 0.55,
+      specIntensity: 0.18,
     });
 
-    const eyeMat = new MeshStandardMaterial({
-      color: 0x151113,
-      roughness: 0.14,
-      metalness: 0.15,
-    });
-
-    const innerEarMat = new MeshStandardMaterial({
-      color: 0xd9758d,
-      roughness: 0.66,
+    const eyeMat = new MeshBasicMaterial({ color: 0x140b24 });
+    const scleraMat = new MeshBasicMaterial({ color: 0xffffff });
+    const innerEarMat = createToonMaterial({
+      color: 0xff6e9f,
+      unlit: true,
     });
 
     // Organic LatheGeometry anatomical torso profile rotated along Z (tail +Z -> neck -Z)!
@@ -130,6 +129,7 @@ export class HeroPig {
     this.bodyMesh = new Mesh(bodyGeo, this.skinMat);
     this.bodyMesh.castShadow = true;
     this.bodyMesh.receiveShadow = true;
+    addInkOutline(this.bodyMesh, 0.032, 0.085, 95);
     this.bodyPivot.add(this.bodyMesh);
 
     // Subtle soft underside belly volume (tucks tight when lean, sags round when 140 kg!)
@@ -160,8 +160,9 @@ export class HeroPig {
     ], 20);
     headGeo.rotateX(-Math.PI / 2);
     const headMesh = new Mesh(headGeo, this.skinMat);
-    headMesh.scale.set(1.02, 0.94, 1.0);
+    headMesh.scale.set(1.08, 1.0, 1.06);
     headMesh.castShadow = true;
+    addInkOutline(headMesh, 0.028, 0.075, 95);
     this.headGroup.add(headMesh);
 
     // Jowl / double chin (melts away as pig loses weight!)
@@ -176,27 +177,69 @@ export class HeroPig {
     const snoutGeo = new CylinderGeometry(0.132, 0.168, 0.18, 18);
     snoutGeo.rotateX(Math.PI / 2);
     const snoutMesh = new Mesh(snoutGeo, snoutMat);
-    snoutMesh.scale.set(1.22, 0.92, 1.0);
+    snoutMesh.scale.set(1.26, 0.95, 1.02);
+    addInkOutline(snoutMesh, 0.020, 0.055, 80);
     this.snoutGroup.add(snoutMesh);
 
-    const nostrilGeo = new SphereGeometry(0.032, 10, 8);
+    const nostrilGeo = new SphereGeometry(0.036, 10, 8);
     for (const side of [-1, 1]) {
       const nostril = new Mesh(nostrilGeo, eyeMat);
-      nostril.position.set(side * 0.062, 0.008, -0.09);
-      nostril.scale.set(0.8, 1.15, 0.45);
+      nostril.position.set(side * 0.068, 0.010, -0.09);
+      nostril.scale.set(0.85, 1.2, 0.45);
       this.snoutGroup.add(nostril);
     }
 
-    // Glossy expressive button eyes
-    const eyeGeo = new SphereGeometry(0.044, 12, 10);
-    const glintMat = new MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.1 });
+    // BIG expressive anime/cartoon eyes (white sclera + oversized pupil + twin glints + brows!)
+    const scleraGeo = new SphereGeometry(0.082, 12, 10);
+    const pupilGeo = new SphereGeometry(0.048, 10, 8);
+    const glintMat = new MeshBasicMaterial({ color: 0xffffff });
+    const blushMat = new MeshBasicMaterial({ color: 0xff4d88, transparent: true, opacity: 0.72 });
+    const browGeo = new CylinderGeometry(0.014, 0.014, 0.125, 6);
+    browGeo.rotateZ(Math.PI / 2);
+
     for (const side of [-1, 1]) {
-      const eye = new Mesh(eyeGeo, eyeMat);
-      eye.position.set(side * 0.155, 0.09, -0.24);
-      const glint = new Mesh(new SphereGeometry(0.014, 6, 6), glintMat);
-      glint.position.set(side * 0.012, 0.016, -0.036);
-      eye.add(glint);
-      this.headGroup.add(eye);
+      const eg = new Group();
+      eg.position.set(side * 0.175, 0.11, -0.245);
+      const sclera = new Mesh(scleraGeo, scleraMat);
+      sclera.scale.set(0.95, 1.08, 0.58);
+      addInkOutline(sclera, 0.014, 0.04, 70);
+      const pupil = new Mesh(pupilGeo, eyeMat);
+      pupil.position.set(0, 0.0, -0.036);
+      pupil.scale.set(0.9, 1.05, 0.55);
+      const glint1 = new Mesh(new SphereGeometry(0.017, 6, 6), glintMat);
+      glint1.position.set(side * 0.015, 0.018, -0.058);
+      const glint2 = new Mesh(new SphereGeometry(0.009, 6, 6), glintMat);
+      glint2.position.set(-side * 0.014, -0.014, -0.056);
+      eg.add(sclera, pupil, glint1, glint2);
+      this.eyeGroups.push(eg);
+      this.headGroup.add(eg);
+
+      // Expressive anime eyebrow
+      const brow = new Mesh(browGeo, eyeMat);
+      brow.position.set(side * 0.175, 0.225, -0.27);
+      brow.rotation.z = side * 0.22;
+      this.browMeshes.push(brow);
+      this.headGroup.add(brow);
+
+      // Cute rosy anime cheek blush!
+      const blush = new Mesh(new SphereGeometry(0.062, 8, 6), blushMat);
+      blush.position.set(side * 0.23, 0.01, -0.21);
+      blush.scale.set(0.9, 0.52, 0.35);
+      this.headGroup.add(blush);
+    }
+
+    // 3D anime cyan sweat drops orbiting temples when running fast / panicked!
+    const sweatMat = new MeshBasicMaterial({ color: 0x5ce8ff });
+    const sweatGeo = new SphereGeometry(0.042, 8, 6);
+    for (let i = 0; i < 3; i++) {
+      const sd = new Mesh(sweatGeo, sweatMat);
+      sd.scale.set(0.7, 1.55, 0.7);
+      sd.position.set((i % 2 === 0 ? 1 : -1) * (0.34 + i * 0.05), 0.24 + i * 0.08, -0.06 + i * 0.07);
+      sd.rotation.z = (i % 2 === 0 ? -0.45 : 0.45);
+      addInkOutline(sd, 0.012, 0.035, 65);
+      sd.visible = false;
+      this.sweatDrops.push(sd);
+      this.headGroup.add(sd);
     }
 
     // Flopped beveled ExtrudeGeometry ears!
@@ -214,6 +257,7 @@ export class HeroPig {
       ear.rotation.z = -side * 0.65;
       ear.rotation.x = 0.56;
       ear.rotation.y = side * 0.28;
+      addInkOutline(ear, 0.020, 0.055, 80);
       const inner = new Mesh(new SphereGeometry(0.075, 8, 6), innerEarMat);
       inner.position.set(0.02, 0.14, -0.035);
       inner.scale.set(0.85, 1.2, 0.25);
@@ -238,7 +282,7 @@ export class HeroPig {
     tctx.fillText('140', 32, 34);
     const tag = new Mesh(
       new CylinderGeometry(0.052, 0.052, 0.014, 12),
-      new MeshStandardMaterial({ map: new CanvasTexture(tagCanvas), roughness: 0.4 }),
+      createToonMaterial({ map: new CanvasTexture(tagCanvas), unlit: true }),
     );
     tag.rotation.x = Math.PI / 2;
     tag.position.set(-0.04, 0.09, -0.045);
@@ -252,7 +296,8 @@ export class HeroPig {
       const rad = 0.082 * (1 - t * 0.45);
       tailPts.push(new Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad + t * 0.08, t * 0.22));
     }
-    const tailMesh = new Mesh(new TubeGeometry(new CatmullRomCurve3(tailPts), 28, 0.026, 8, false), snoutMat);
+    const tailMesh = new Mesh(new TubeGeometry(new CatmullRomCurve3(tailPts), 28, 0.032, 8, false), snoutMat);
+    addInkOutline(tailMesh, 0.016, 0.045, 70);
     this.tailGroup.position.set(0, 0.14, 0.72);
     this.tailGroup.add(tailMesh);
     this.bodyPivot.add(this.tailGroup);
@@ -261,19 +306,22 @@ export class HeroPig {
     const makeLeg = (x: number, z: number): LegRig => {
       const hip = new Group();
       hip.position.set(x, -0.16, z);
-      const upper = new Mesh(new CylinderGeometry(0.115, 0.084, 0.24, 12), this.skinMat);
+      const upper = new Mesh(new CylinderGeometry(0.118, 0.088, 0.24, 12), this.skinMat);
       upper.position.y = -0.12;
       upper.castShadow = true;
+      addInkOutline(upper, 0.020, 0.055, 80);
       hip.add(upper);
 
       const knee = new Group();
       knee.position.y = -0.22;
-      const shin = new Mesh(new CylinderGeometry(0.078, 0.068, 0.18, 10), this.skinMat);
+      const shin = new Mesh(new CylinderGeometry(0.082, 0.070, 0.18, 10), this.skinMat);
       shin.position.y = -0.09;
       shin.castShadow = true;
-      const hoof = new Mesh(new CylinderGeometry(0.068, 0.078, 0.09, 10), hoofMat);
+      addInkOutline(shin, 0.018, 0.05, 80);
+      const hoof = new Mesh(new CylinderGeometry(0.072, 0.082, 0.09, 10), hoofMat);
       hoof.position.y = -0.20;
       hoof.castShadow = true;
+      addInkOutline(hoof, 0.016, 0.045, 80);
       knee.add(shin, hoof);
       hip.add(knee);
       return { hip, knee };
@@ -285,25 +333,28 @@ export class HeroPig {
     this.legBR = makeLeg(0.24, 0.36);
     this.bodyPivot.add(this.legFL.hip, this.legFR.hip, this.legBL.hip, this.legBR.hip);
 
-    // Snug red training headband + trailing ribbons (appears below ~115 kg!)
+    // Blazing red anime training headband + fluttering ribbons (appears below ~118 kg!)
     this.headbandGroup = new Group();
-    const bandMat = new MeshStandardMaterial({
-      color: 0xe6294b,
-      roughness: 0.44,
-      emissive: 0x6b0b1d,
-      emissiveIntensity: 0.25,
+    const bandMat = createToonMaterial({
+      color: 0xff2644,
+      emissive: 0xff1e3c,
+      emissiveIntensity: 0.22,
+      rimBoost: 1.2,
     });
-    const leanBand = new Mesh(new TorusGeometry(0.305, 0.030, 8, 28), bandMat);
+    const leanBand = new Mesh(new TorusGeometry(0.325, 0.036, 8, 28), bandMat);
     leanBand.position.set(0, 0.15, -0.02);
     leanBand.rotation.x = Math.PI / 2 - 0.16;
-    const ribbonL = new Mesh(new CylinderGeometry(0.016, 0.030, 0.38, 6), bandMat);
-    ribbonL.position.set(-0.08, 0.14, 0.44);
+    addInkOutline(leanBand, 0.016, 0.045, 75);
+    const ribbonL = new Mesh(new CylinderGeometry(0.018, 0.036, 0.48, 6), bandMat);
+    ribbonL.position.set(-0.08, 0.15, 0.48);
     ribbonL.rotation.x = Math.PI / 2 + 0.12;
     ribbonL.rotation.z = 0.22;
-    const ribbonR = new Mesh(new CylinderGeometry(0.016, 0.030, 0.34, 6), bandMat);
-    ribbonR.position.set(0.09, 0.12, 0.42);
+    addInkOutline(ribbonL, 0.014, 0.04, 70);
+    const ribbonR = new Mesh(new CylinderGeometry(0.018, 0.036, 0.44, 6), bandMat);
+    ribbonR.position.set(0.09, 0.13, 0.46);
     ribbonR.rotation.x = Math.PI / 2 + 0.18;
     ribbonR.rotation.z = -0.26;
+    addInkOutline(ribbonR, 0.014, 0.04, 70);
     this.headbandGroup.add(leanBand, ribbonL, ribbonR);
     this.headGroup.add(this.headbandGroup);
 
@@ -313,6 +364,7 @@ export class HeroPig {
     const fpvSnout = new Mesh(fpvSnoutGeo, snoutMat);
     fpvSnout.scale.set(1.28, 0.86, 1.0);
     fpvSnout.position.set(0, -0.32, -0.72);
+    addInkOutline(fpvSnout, 0.018, 0.04, 20);
     for (const side of [-1, 1]) {
       const n = new Mesh(new SphereGeometry(0.044, 10, 8), eyeMat);
       n.position.set(side * 0.082, -0.28, -0.82);
@@ -334,10 +386,39 @@ export class HeroPig {
     this.jowl.scale.set(0.55 + f * 0.72, 0.26 + f * 0.58, 0.55 + f * 0.44);
     this.jowl.visible = f > 0.08;
 
-    const headScale = 0.94 + f * 0.14;
+    const headScale = 1.0 + f * 0.16;
     this.headGroup.scale.set(headScale, headScale, headScale);
     this.headGroup.position.set(0, 0.14 + (1 - f) * 0.05, -0.64 - (1 - f) * 0.04);
-    this.headbandGroup.visible = f < 0.72;
+    this.headbandGroup.visible = f < 0.78;
+    if (this.headbandGroup.visible) {
+      this.headbandGroup.rotation.x = Math.sin(state.time * 18) * 0.05;
+    }
+
+    // Panic widening eyes + animated eyebrows + 3D anime sweat drops!
+    const panic = state.panic ?? 0;
+    const eyeScale = 1.0 + panic * 0.32 + (state.mode === 'tumble' ? 0.25 : 0);
+    for (const eg of this.eyeGroups) eg.scale.setScalar(eyeScale);
+    this.browMeshes.forEach((b, i) => {
+      const side = i === 0 ? -1 : 1;
+      b.position.y = 0.225 + panic * 0.045;
+      b.rotation.z = side * (panic > 0.3 ? -0.32 : 0.24 + (1 - f) * 0.18);
+    });
+    const showSweat = state.mode === 'running' && (panic > 0.25 || f < 0.85);
+    this.sweatDrops.forEach((sd, i) => {
+      sd.visible = showSweat;
+      if (showSweat) {
+        const ph = (state.time * 3.8 + i * 0.37) % 1;
+        sd.position.y = 0.22 + ph * 0.26;
+        sd.scale.set(0.65 * (1 - ph * 0.4), 1.45 * (1 - ph * 0.35), 0.65);
+      }
+    });
+
+    // Landing squash-and-stretch impulse!
+    if (this.prevAirborne && !state.isAirborne && state.mode === 'running') {
+      this.squashAmt = 1.0;
+    }
+    this.prevAirborne = state.isAirborne;
+    this.squashAmt = Math.max(0, this.squashAmt - dt * 6.5);
 
     const legSpanX = 0.17 + f * 0.13;
     this.legFL.hip.position.x = -legSpanX;
@@ -419,8 +500,14 @@ export class HeroPig {
     const waddleRoll = Math.sin(this.trotPhase * 0.5) * (0.045 + f * 0.095) * (1 - sb);
     const bankRoll = Math.max(-state.leanMaxRad, Math.min(state.leanMaxRad, -state.latVel * 0.032));
 
-    this.bodyPivot.position.y = baseHeight + bounce - sb * 0.30;
-    this.bodyPivot.scale.set(1 + sb * 0.14, 1 - sb * 0.42, 1 + sb * 0.14);
+    const sq = this.squashAmt * 0.28;
+    const airStretch = state.isAirborne ? 0.14 : 0;
+    this.bodyPivot.position.y = baseHeight + bounce - sb * 0.30 - sq * 0.22;
+    this.bodyPivot.scale.set(
+      1 + sb * 0.18 + sq - airStretch * 0.45,
+      1 - sb * 0.44 - sq * 0.85 + airStretch,
+      1 + sb * 0.16 + sq * 0.5,
+    );
     this.bodyPivot.rotation.z = waddleRoll + bankRoll;
     this.bodyPivot.rotation.x = (state.isAirborne ? -0.20 : Math.sin(this.trotPhase) * 0.042) + sb * 0.15;
     this.bodyPivot.rotation.y = Math.max(-0.32, Math.min(0.32, -state.latVel * 0.022));

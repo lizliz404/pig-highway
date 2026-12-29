@@ -12,8 +12,8 @@ const OUT_DIR = resolve(ROOT, 'artifacts');
 mkdirSync(OUT_DIR, { recursive: true });
 mkdirSync(resolve(ROOT, 'public'), { recursive: true });
 
-const PORT = 4188;
-const CDP_PORT = 9238;
+const PORT = Number(process.env.PREVIEW_PORT || 4188);
+const CDP_PORT = Number(process.env.CDP_PORT || 9238);
 const URL = `http://127.0.0.1:${PORT}/`;
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -71,7 +71,7 @@ class CDPClient {
 }
 
 async function run() {
-  const preview = spawn('npm', ['run', 'preview'], { cwd: ROOT, stdio: 'pipe' });
+  const preview = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'pipe' });
   const chromium = spawn(
     '/usr/bin/chromium',
     [
@@ -184,8 +184,8 @@ async function run() {
         if (el) { el.classList.remove('visible'); el.style.display = 'none'; }
       }
       const og = document.createElement('div');
-      og.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:42px 54px;background:linear-gradient(180deg,rgba(8,12,20,0.44) 0%,rgba(8,12,20,0) 45%,rgba(8,12,20,0.62) 100%);z-index:99;';
-      og.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><div style="font:900 78px/0.95 Inter,Arial Black,sans-serif;color:#fffef6;letter-spacing:0.03em;text-shadow:0 6px 26px rgba(0,0,0,0.85);">HIGHWAY PIG</div><div style="background:#f5b836;color:#141414;font:900 22px/1 Inter,Arial Black,sans-serif;padding:10px 18px;border-radius:8px;letter-spacing:0.08em;">140 KG → 52 KG</div></div><div style="font:800 25px/1.2 Inter,Arial,sans-serif;color:#ffe6b5;letter-spacing:0.12em;text-transform:uppercase;text-shadow:0 3px 16px rgba(0,0,0,0.9);">FALL OFF THE TRUCK · RUN TO GET FASTER</div>';
+      og.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:42px 54px;background:linear-gradient(180deg,rgba(17,12,28,0.34) 0%,rgba(17,12,28,0) 45%,rgba(17,12,28,0.48) 100%);z-index:99;';
+      og.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><div style="font:900 italic 82px/0.92 Inter,Arial Black,sans-serif;color:#fffef5;letter-spacing:0.02em;transform:skewX(-6deg) rotate(-1deg);text-shadow:-4px -4px 0 #110c1c,4px -4px 0 #110c1c,-4px 4px 0 #110c1c,4px 4px 0 #110c1c,7px 7px 0 #110c1c;">HIGHWAY PIG</div><div style="background:#ffe438;color:#110c1c;border:4px solid #110c1c;box-shadow:5px 5px 0 #110c1c;transform:skewX(-8deg) rotate(2deg);font:900 italic 24px/1 Inter,Arial Black,sans-serif;padding:10px 18px;border-radius:6px;letter-spacing:0.06em;">140 KG → 52 KG</div></div><div style="font:900 italic 26px/1.2 Inter,Arial Black,sans-serif;color:#ffe438;letter-spacing:0.1em;text-transform:uppercase;text-shadow:-2.5px -2.5px 0 #110c1c,2.5px -2.5px 0 #110c1c,-2.5px 2.5px 0 #110c1c,2.5px 2.5px 0 #110c1c,4px 4px 0 #110c1c;">FALL OFF THE TRUCK · RUN TO GET FASTER!</div>';
       document.body.appendChild(og);
     `);
     await sleep(1000);

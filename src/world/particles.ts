@@ -19,34 +19,19 @@ import {
 } from 'three';
 
 function createSoftDotTexture(): CanvasTexture {
-  // Organic multi-puff wispy spray mist texture (zero ping-pong circles!)
+  // Chunky cel-shaded comic puff dot with crisp dark ink ring!
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 65; i++) {
-    const a = (i * 2.399) % (Math.PI * 2);
-    const rad = Math.pow((i * 0.37) % 1, 0.78) * 34;
-    const px = 64 + Math.cos(a) * rad;
-    const py = 64 + Math.sin(a) * rad;
-    const pr = 12 + (i % 16);
-    const alpha = 0.055 * (1 - rad / 52);
-    const g = ctx.createRadialGradient(px, py, 0, px, py, pr);
-    g.addColorStop(0, `rgba(255,255,255,${alpha})`);
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2);
-  }
-  ctx.globalCompositeOperation = 'multiply';
-  const mask = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
-  mask.addColorStop(0, '#fff');
-  mask.addColorStop(0.55, '#888');
-  mask.addColorStop(1, '#000');
-  ctx.fillStyle = mask;
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.beginPath();
+  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#161026';
+  ctx.stroke();
   const tex = new CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;
@@ -126,12 +111,12 @@ export class HighwayParticles {
     bGeo.setAttribute('position', new BufferAttribute(this.burstPos, 3));
     bGeo.setAttribute('color', new BufferAttribute(this.burstCol, 3));
     const bMat = new PointsMaterial({
-      size: 0.17,
+      size: 0.25,
       map: createSoftDotTexture(),
       vertexColors: true,
       transparent: true,
-      opacity: 0.48,
-      blending: AdditiveBlending,
+      opacity: 0.78,
+      alphaTest: 0.15,
       depthWrite: false,
       sizeAttenuation: true,
     });
@@ -162,29 +147,30 @@ export class HighwayParticles {
     windX: number,
     fallSpeed: number,
     splashColor: [number, number, number],
+    rainColorHex = 0xffffff,
   ): void {
     this.precipMode = mode;
     this.rainWindX = windX;
     this.rainSpeed = fallSpeed;
     this.splashColor = splashColor;
-    this.rainLines.visible = mode !== 'dust';
+    this.rainLines.visible = true;
     const rm = this.rainLines.material as LineBasicMaterial;
     rm.opacity = opacity;
-    rm.color.setHex(mode === 'dust' ? 0xffe8b8 : mode === 'mist' ? 0xd8e4ea : 0xaec4db);
+    rm.color.setHex(rainColorHex);
   }
 
   private resetRainDrop(i: number, randomY: boolean): void {
     const x = (Math.random() - 0.5) * 34;
     const y = randomY ? Math.random() * 18 : 16 + Math.random() * 4;
     const z = -65 + Math.random() * 88;
-    const len = this.precipMode === 'rain' ? (0.75 + Math.random() * 0.72) : this.precipMode === 'dust' ? 0.14 : 0.28;
+    const len = this.precipMode === 'rain' ? (1.45 + Math.random() * 1.15) : this.precipMode === 'dust' ? 0.18 : 0.42;
     const idx = i * 6;
     this.rainPos[idx] = x;
     this.rainPos[idx + 1] = y;
     this.rainPos[idx + 2] = z;
-    this.rainPos[idx + 3] = x + this.rainWindX * 0.16;
+    this.rainPos[idx + 3] = x + this.rainWindX * 0.28;
     this.rainPos[idx + 4] = y - len;
-    this.rainPos[idx + 5] = z + (this.precipMode === 'rain' ? 0.45 : 0.08);
+    this.rainPos[idx + 5] = z + (this.precipMode === 'rain' ? 0.72 : 0.12);
   }
 
   emitSplash(x: number, y: number, z: number, count: number, power = 1.0, showRing = false): void {

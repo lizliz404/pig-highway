@@ -1,8 +1,9 @@
 /**
- * Randomized Highway Weather / Atmosphere Presets (`src/world/weather.ts`).
- * Pure replaceable visual-pack configuration driving sky, clouds, fog,
- * lighting, wet-asphalt reflection vs dry shimmer, wind-slanted rain,
- * sunny dust motes, and distant storm lightning flashes!
+ * Bold Comic-Book Color Scripts for All 4 Weathers (`src/world/weather.ts`).
+ * - `twilight`: vibrant tangerine-coral sunset + deep indigo-violet shadows + glossy cel-reflections
+ * - `storm`: electric cobalt sky + stark white diagonal rain slashes + bright yellow lightning + navy street
+ * - `sunny`: crisp turquoise anime sky + fluffy cel-clouds + warm sunlit asphalt + razor-sharp cel shadows
+ * - `fog`: pastel teal & lavender graphic mist silhouettes + glowing amber headlight beams
  */
 
 export type WeatherId = 'storm' | 'twilight' | 'sunny' | 'fog';
@@ -17,11 +18,23 @@ export interface WeatherPreset {
   skyMid: number;
   skyHorizon: number;
   skySunGlow: number;
+  skySunDisc: number;
   sunDir: [number, number, number];
-  cloudCoverage: number;      // 0.25 cumulus -> 0.92 overcast storm deck
+  cloudCoverage: number;
   cloudDarkColor: [number, number, number];
   cloudLitColor: [number, number, number];
+  cloudOutlineHex: number;
   roseBandStrength: number;
+
+  // Global Toon / Ben-Day Halftone color script
+  toonKeyColor: number;
+  toonMidTint: number;
+  toonShadowTint: number;
+  toonRimColor: number;
+  toonRimStrength: number;
+  toonInkColor: number;
+  dotScale: number;
+  dotStrength: number;
 
   // Fog & lighting
   fogColor: number;
@@ -37,24 +50,37 @@ export interface WeatherPreset {
   envIntensity: number;
   exposure: number;
 
-  // Road optical behavior
-  wetness: number;            // 0.04 dry sunny tarmac -> 0.96 deep mirror storm
-  roadLightMult: number;      // scales headlight/streetlight specular ribbons
-  roadBaseBrightness: number; // keeps sunny tarmac bright slate, storm obsidian!
-  puddleThreshold: number;    // lower = bigger puddles
+  // Stylized graphic road behavior
+  wetness: number;
+  roadLightMult: number;
+  roadBaseColor: number;
+  roadShadeColor: number;
+  roadShoulderColor: number;
+  roadDashColor: number;
+  roadCenterColor: number;
+  roadReflectTint: number;
+  puddleThreshold: number;
 
-  // Post-processing selective bloom
+  // Hills & stylized foliage colors
+  hillNearColor: number;
+  hillFarColor: number;
+  vergeColor: number;
+
+  // Post-processing selective bloom (subtle punchy animated-film pop!)
   bloomStrength: number;
   bloomThreshold: number;
-  beamOpacity: number; // volumetric headlight cone opacity (0.0 in bright sunny day!)
+  beamOpacity: number;
+  beamColor: number;
 
   // Particles & weather events
   precipMode: 'rain' | 'dust' | 'mist';
+  rainColor: number;
   rainOpacity: number;
-  rainWindX: number;          // slanted crosswind speed
+  rainWindX: number;
   rainSpeed: number;
   hasLightning: boolean;
-  splashColor: [number, number, number]; // water spray vs warm road dust in sunny!
+  hasSunbeams: boolean;
+  splashColor: [number, number, number];
 }
 
 export const WEATHER_ORDER: readonly WeatherId[] = ['twilight', 'storm', 'sunny', 'fog'];
@@ -62,162 +88,270 @@ export const WEATHER_ORDER: readonly WeatherId[] = ['twilight', 'storm', 'sunny'
 export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
   twilight: {
     id: 'twilight',
-    label: 'WET TWILIGHT',
+    label: 'CORAL TWILIGHT',
     shortLabel: 'TWILIGHT',
-    skyZenith: 0x0c1322,
-    skyMid: 0x232a3e,
-    skyHorizon: 0x5c4138,
-    skySunGlow: 0xff8e3c,
-    sunDir: [0.08, 0.14, -1.0],
-    cloudCoverage: 0.72,
-    cloudDarkColor: [0.06, 0.08, 0.13],
-    cloudLitColor: [0.36, 0.28, 0.34],
-    roseBandStrength: 0.55,
-    fogColor: 0x161b29,
-    fogDensity: 0.0082,
-    hemiSky: 0x6d82a8,
-    hemiGround: 0x262028,
-    hemiIntensity: 1.05,
-    keyColor: 0xffb470,
-    keyIntensity: 2.15,
-    keyPos: [14, 18, -42],
-    rimColor: 0xffd2b8,
-    rimIntensity: 0.95,
-    envIntensity: 0.72,
-    exposure: 1.12,
-    wetness: 0.80,
-    roadLightMult: 1.0,
-    roadBaseBrightness: 1.0,
-    puddleThreshold: 0.45,
-    bloomStrength: 0.20,
-    bloomThreshold: 1.32,
-    beamOpacity: 0.044,
+    skyZenith: 0x20134a,
+    skyMid: 0x7b2c6f,
+    skyHorizon: 0xff6e42,
+    skySunGlow: 0xffcc4d,
+    skySunDisc: 0xffe46b,
+    sunDir: [0.06, 0.14, -1.0],
+    cloudCoverage: 0.48,
+    cloudDarkColor: [0.24, 0.11, 0.35],
+    cloudLitColor: [1.0, 0.65, 0.42],
+    cloudOutlineHex: 0x1c0d36,
+    roseBandStrength: 0.85,
+
+    toonKeyColor: 0xffc684,
+    toonMidTint: 0x8a4d9e,
+    toonShadowTint: 0x2c1652,
+    toonRimColor: 0xffae42,
+    toonRimStrength: 0.82,
+    toonInkColor: 0x140b24,
+    dotScale: 6.0,
+    dotStrength: 0.46,
+
+    fogColor: 0x4c235c,
+    fogDensity: 0.0068,
+    hemiSky: 0xff8f68,
+    hemiGround: 0x2b174a,
+    hemiIntensity: 1.15,
+    keyColor: 0xffc278,
+    keyIntensity: 2.0,
+    keyPos: [14, 22, -40],
+    rimColor: 0xff8c5a,
+    rimIntensity: 1.1,
+    envIntensity: 0.5,
+    exposure: 1.0,
+
+    wetness: 0.84,
+    roadLightMult: 1.15,
+    roadBaseColor: 0x251b45,
+    roadShadeColor: 0x171030,
+    roadShoulderColor: 0x3b265c,
+    roadDashColor: 0xfff3df,
+    roadCenterColor: 0xffb830,
+    roadReflectTint: 0xff8254,
+    puddleThreshold: 0.46,
+
+    hillNearColor: 0x281345,
+    hillFarColor: 0x461c63,
+    vergeColor: 0x32184a,
+
+    bloomStrength: 0.12,
+    bloomThreshold: 1.38,
+    beamOpacity: 0.24,
+    beamColor: 0xffcf54,
+
     precipMode: 'rain',
-    rainOpacity: 0.28,
-    rainWindX: 0.22,
+    rainColor: 0xffd7b8,
+    rainOpacity: 0.42,
+    rainWindX: 0.55,
     rainSpeed: 24.0,
     hasLightning: false,
-    splashColor: [0.72, 0.88, 1.0],
+    hasSunbeams: false,
+    splashColor: [1.0, 0.82, 0.65],
   },
 
   storm: {
     id: 'storm',
-    label: 'TORRENTIAL STORM',
+    label: 'COBALT STORM',
     shortLabel: 'STORM',
-    skyZenith: 0x050912,
-    skyMid: 0x101828,
-    skyHorizon: 0x1e2c3e,
-    skySunGlow: 0x6088b8,
-    sunDir: [-0.25, 0.22, -1.0],
-    cloudCoverage: 0.94,
-    cloudDarkColor: [0.025, 0.035, 0.06],
-    cloudLitColor: [0.15, 0.21, 0.31],
-    roseBandStrength: 0.06,
-    fogColor: 0x0d1320,
-    fogDensity: 0.0108,
-    hemiSky: 0x456085,
-    hemiGround: 0x12161e,
-    hemiIntensity: 0.88,
-    keyColor: 0x9fc2ea,
-    keyIntensity: 1.55,
-    keyPos: [-16, 22, -36],
-    rimColor: 0x80a8d8,
-    rimIntensity: 0.9,
-    envIntensity: 0.62,
-    exposure: 1.16,
-    wetness: 0.98,
-    roadLightMult: 1.35,
-    roadBaseBrightness: 0.86,
-    puddleThreshold: 0.30,
-    bloomStrength: 0.26,
-    bloomThreshold: 1.18,
-    beamOpacity: 0.068,
+    skyZenith: 0x071a52,
+    skyMid: 0x1445a8,
+    skyHorizon: 0x3290f5,
+    skySunGlow: 0xffe438,
+    skySunDisc: 0x7ae2ff,
+    sunDir: [-0.28, 0.28, -1.0],
+    cloudCoverage: 0.78,
+    cloudDarkColor: [0.06, 0.14, 0.36],
+    cloudLitColor: [0.34, 0.62, 1.0],
+    cloudOutlineHex: 0x071130,
+    roseBandStrength: 0.0,
+
+    toonKeyColor: 0xb0e2ff,
+    toonMidTint: 0x2856ba,
+    toonShadowTint: 0x0b1a4d,
+    toonRimColor: 0x47f0ff,
+    toonRimStrength: 0.92,
+    toonInkColor: 0x090f24,
+    dotScale: 6.0,
+    dotStrength: 0.50,
+
+    fogColor: 0x123278,
+    fogDensity: 0.0086,
+    hemiSky: 0x62b2ff,
+    hemiGround: 0x0c1b47,
+    hemiIntensity: 1.05,
+    keyColor: 0xbce6ff,
+    keyIntensity: 1.85,
+    keyPos: [-16, 26, -34],
+    rimColor: 0x4ce8ff,
+    rimIntensity: 1.25,
+    envIntensity: 0.45,
+    exposure: 1.0,
+
+    wetness: 0.96,
+    roadLightMult: 1.38,
+    roadBaseColor: 0x12224d,
+    roadShadeColor: 0x0a1433,
+    roadShoulderColor: 0x1a3269,
+    roadDashColor: 0xeaf7ff,
+    roadCenterColor: 0xffe438,
+    roadReflectTint: 0x52c4ff,
+    puddleThreshold: 0.34,
+
+    hillNearColor: 0x0c1d4a,
+    hillFarColor: 0x163278,
+    vergeColor: 0x0e2152,
+
+    bloomStrength: 0.15,
+    bloomThreshold: 1.36,
+    beamOpacity: 0.30,
+    beamColor: 0xffe95c,
+
     precipMode: 'rain',
-    rainOpacity: 0.46,
-    rainWindX: 2.35,
-    rainSpeed: 31.0,
+    rainColor: 0xffffff,
+    rainOpacity: 0.78,
+    rainWindX: 5.2,
+    rainSpeed: 34.0,
     hasLightning: true,
-    splashColor: [0.76, 0.90, 1.0],
+    hasSunbeams: false,
+    splashColor: [0.68, 0.94, 1.0],
   },
 
   sunny: {
     id: 'sunny',
-    label: 'BLAZING SUNNY',
+    label: 'ANIME SUNNY',
     shortLabel: 'SUNNY',
-    skyZenith: 0x1c65b8,
-    skyMid: 0x4f9ae6,
-    skyHorizon: 0xcbe4f7,
-    skySunGlow: 0xfff0b8,
+    skyZenith: 0x0088d6,
+    skyMid: 0x1ec2f5,
+    skyHorizon: 0xaef3ff,
+    skySunGlow: 0xfff5a8,
+    skySunDisc: 0xfff578,
     sunDir: [0.42, 0.56, -0.71],
     cloudCoverage: 0.34,
-    cloudDarkColor: [0.76, 0.82, 0.88],
-    cloudLitColor: [1.0, 0.99, 0.96],
+    cloudDarkColor: [0.58, 0.78, 0.96],
+    cloudLitColor: [1.0, 0.99, 0.94],
+    cloudOutlineHex: 0x1a568a,
     roseBandStrength: 0.0,
-    fogColor: 0xb7d4ea,
-    fogDensity: 0.0044,
-    hemiSky: 0x9cd2ff,
-    hemiGround: 0x7c6852,
-    hemiIntensity: 1.25,
-    keyColor: 0xfff4d6,
-    keyIntensity: 3.1,
-    keyPos: [26, 36, -28],
-    rimColor: 0xdff0ff,
-    rimIntensity: 0.72,
-    envIntensity: 0.88,
-    exposure: 0.94,
-    wetness: 0.05,
-    roadLightMult: 0.28,
-    roadBaseBrightness: 2.15,
+
+    toonKeyColor: 0xfff6cf,
+    toonMidTint: 0x4ca6e6,
+    toonShadowTint: 0x265c9e,
+    toonRimColor: 0xfff28a,
+    toonRimStrength: 0.65,
+    toonInkColor: 0x13162b,
+    dotScale: 6.2,
+    dotStrength: 0.34,
+
+    fogColor: 0x8be4ff,
+    fogDensity: 0.0042,
+    hemiSky: 0xa8e8ff,
+    hemiGround: 0x7a685c,
+    hemiIntensity: 1.35,
+    keyColor: 0xfff4c4,
+    keyIntensity: 2.8,
+    keyPos: [26, 36, -24],
+    rimColor: 0xfff6b0,
+    rimIntensity: 0.9,
+    envIntensity: 0.55,
+    exposure: 1.0,
+
+    wetness: 0.06,
+    roadLightMult: 0.35,
+    roadBaseColor: 0x434a66,
+    roadShadeColor: 0x2d334d,
+    roadShoulderColor: 0x5c6482,
+    roadDashColor: 0xffffff,
+    roadCenterColor: 0xffc824,
+    roadReflectTint: 0xa8ecff,
     puddleThreshold: 0.92,
-    bloomStrength: 0.12,
-    bloomThreshold: 1.65,
-    beamOpacity: 0.0, // zero glowing headlight triangles at bright noon!
+
+    hillNearColor: 0x29a66b,
+    hillFarColor: 0x43bfe0,
+    vergeColor: 0x58cc58,
+
+    bloomStrength: 0.08,
+    bloomThreshold: 1.42,
+    beamOpacity: 0.0,
+    beamColor: 0xfff29a,
+
     precipMode: 'dust',
-    rainOpacity: 0.28,
-    rainWindX: 0.65,
-    rainSpeed: 3.2,
+    rainColor: 0xfff3a8,
+    rainOpacity: 0.45,
+    rainWindX: 0.75,
+    rainSpeed: 3.6,
     hasLightning: false,
-    splashColor: [0.92, 0.82, 0.66], // dry dusty skid!
+    hasSunbeams: true,
+    splashColor: [1.0, 0.94, 0.76],
   },
 
   fog: {
     id: 'fog',
-    label: 'FOGGY DAWN',
+    label: 'PASTEL MIST',
     shortLabel: 'FOG',
-    skyZenith: 0x3b4958,
-    skyMid: 0x6f7f8c,
-    skyHorizon: 0xb6bec2,
-    skySunGlow: 0xf0d2a8,
-    sunDir: [0.12, 0.16, -1.0],
-    cloudCoverage: 0.88,
-    cloudDarkColor: [0.36, 0.40, 0.44],
-    cloudLitColor: [0.72, 0.74, 0.72],
-    roseBandStrength: 0.12,
-    fogColor: 0x8d979c,
-    fogDensity: 0.0245,
-    hemiSky: 0xc2cdd1,
-    hemiGround: 0x454a4d,
-    hemiIntensity: 1.28,
-    keyColor: 0xffdfc0,
-    keyIntensity: 1.45,
-    keyPos: [10, 16, -45],
-    rimColor: 0xcad6d8,
-    rimIntensity: 0.8,
-    envIntensity: 0.65,
+    skyZenith: 0x6ea8b8,
+    skyMid: 0xb1a4d9,
+    skyHorizon: 0xf2d9eb,
+    skySunGlow: 0xffcf88,
+    skySunDisc: 0xffe09c,
+    sunDir: [0.12, 0.18, -1.0],
+    cloudCoverage: 0.58,
+    cloudDarkColor: [0.64, 0.58, 0.78],
+    cloudLitColor: [0.98, 0.90, 0.96],
+    cloudOutlineHex: 0x453f6e,
+    roseBandStrength: 0.32,
+
+    toonKeyColor: 0xffe8c2,
+    toonMidTint: 0x8d82ba,
+    toonShadowTint: 0x4c4878,
+    toonRimColor: 0xffba52,
+    toonRimStrength: 0.85,
+    toonInkColor: 0x262040,
+    dotScale: 6.2,
+    dotStrength: 0.36,
+
+    fogColor: 0xc2b8df,
+    fogDensity: 0.0175,
+    hemiSky: 0xdad0f2,
+    hemiGround: 0x5c5b82,
+    hemiIntensity: 1.3,
+    keyColor: 0xffd79e,
+    keyIntensity: 1.5,
+    keyPos: [10, 18, -42],
+    rimColor: 0xffc05e,
+    rimIntensity: 1.0,
+    envIntensity: 0.5,
     exposure: 1.0,
-    wetness: 0.36,
-    roadLightMult: 0.92,
-    roadBaseBrightness: 1.35,
-    puddleThreshold: 0.62,
-    bloomStrength: 0.24,
-    bloomThreshold: 1.15,
-    beamOpacity: 0.068,
+
+    wetness: 0.42,
+    roadLightMult: 1.05,
+    roadBaseColor: 0x4a4c70,
+    roadShadeColor: 0x353757,
+    roadShoulderColor: 0x64648c,
+    roadDashColor: 0xf7f2ff,
+    roadCenterColor: 0xffb83d,
+    roadReflectTint: 0xffca7a,
+    puddleThreshold: 0.58,
+
+    hillNearColor: 0x768cb0,
+    hillFarColor: 0xa29cc9,
+    vergeColor: 0x699499,
+
+    bloomStrength: 0.14,
+    bloomThreshold: 1.36,
+    beamOpacity: 0.46,
+    beamColor: 0xffb833,
+
     precipMode: 'mist',
-    rainOpacity: 0.16,
-    rainWindX: 0.45,
-    rainSpeed: 5.5,
+    rainColor: 0xf5ecff,
+    rainOpacity: 0.38,
+    rainWindX: 0.55,
+    rainSpeed: 4.8,
     hasLightning: false,
-    splashColor: [0.84, 0.89, 0.92],
+    hasSunbeams: false,
+    splashColor: [0.92, 0.86, 1.0],
   },
 };
 

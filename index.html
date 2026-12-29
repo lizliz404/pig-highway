@@ -45,22 +45,24 @@
     </script>
     <style>
       :root {
-        --sign-green: #095436;
-        --sign-green-dark: #063d27;
-        --sign-border: #eceae0;
-        --sign-yellow: #eab127;
-        --ink: #f4f3eb;
-        --ink-dim: rgba(244, 243, 235, 0.78);
-        --mint: #7dffb3;
-        --pink: #ffa2be;
+        --sign-green: #0b8a58;
+        --sign-green-dark: #075938;
+        --sign-border: #110c1c;
+        --sign-yellow: #ffe438;
+        --comic-coral: #ff4f79;
+        --ink: #fffef5;
+        --ink-dim: rgba(255, 254, 245, 0.85);
+        --mint: #5effa8;
+        --pink: #ff8fb8;
         --edge-shadow:
-          -2px -2px 0 #090b0f, 2px -2px 0 #090b0f,
-          -2px  2px 0 #090b0f, 2px  2px 0 #090b0f,
-           0px  4px 12px rgba(0, 0, 0, 0.85);
+          -3px -3px 0 #110c1c, 3px -3px 0 #110c1c,
+          -3px  3px 0 #110c1c, 3px  3px 0 #110c1c,
+           4px  4px 0 #110c1c;
         --edge-sm:
-          -1.5px -1.5px 0 #090b0f, 1.5px -1.5px 0 #090b0f,
-          -1.5px  1.5px 0 #090b0f, 1.5px  1.5px 0 #090b0f,
-           0px  2px 6px rgba(0, 0, 0, 0.85);
+          -2px -2px 0 #110c1c, 2px -2px 0 #110c1c,
+          -2px  2px 0 #110c1c, 2px  2px 0 #110c1c,
+           3px  3px 0 #110c1c;
+        --speedline-opacity: 0;
       }
 
       * {
@@ -90,62 +92,68 @@
 
       /* ====== ZERO FROSTED GLASS, ZERO PILLS — AUTHENTIC HIGHWAY SIGN PLATES ====== */
 
-      /* Flat retroreflective motorway plate button */
+      /* Bold angled comic-book / highway-sign buttons with hard 4px ink offset shadows */
       .plate-btn {
         pointer-events: auto;
         cursor: pointer;
-        border: 3px solid var(--sign-border);
-        background: var(--sign-green);
-        color: var(--ink);
+        border: 4px solid #110c1c;
+        background: var(--sign-yellow);
+        color: #110c1c;
         font-weight: 900;
-        font-size: clamp(16px, 2vw, 21px);
-        letter-spacing: 0.14em;
+        font-style: italic;
+        font-size: clamp(18px, 2.2vw, 23px);
+        letter-spacing: 0.1em;
         text-transform: uppercase;
-        padding: 13px 34px;
-        min-height: 52px;
+        padding: 13px 38px;
+        min-height: 54px;
         border-radius: 6px;
-        box-shadow: 0 6px 0 rgba(0, 0, 0, 0.55), 0 12px 28px rgba(0, 0, 0, 0.55);
-        transition: transform 0.1s ease, background 0.12s ease;
+        transform: skewX(-8deg) rotate(-1deg);
+        box-shadow: 5px 5px 0 #110c1c;
+        transition: transform 0.1s ease, background 0.12s ease, box-shadow 0.1s ease;
       }
-      .plate-btn:hover { background: #0c6642; transform: translateY(-2px); }
-      .plate-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.6); }
+      .plate-btn:hover { background: #fff066; transform: skewX(-8deg) rotate(-1deg) translate(-2px, -2px); box-shadow: 7px 7px 0 #110c1c; }
+      .plate-btn:active { transform: skewX(-8deg) rotate(-1deg) translate(3px, 3px); box-shadow: 2px 2px 0 #110c1c; }
 
       .plate-btn-alt {
         pointer-events: auto;
         cursor: pointer;
-        border: 2.5px solid #161512;
-        background: var(--sign-yellow);
-        color: #141210;
+        border: 3px solid #110c1c;
+        background: var(--comic-coral);
+        color: #fffef5;
         font-weight: 900;
+        font-style: italic;
         font-size: 13px;
-        letter-spacing: 0.12em;
+        letter-spacing: 0.1em;
         text-transform: uppercase;
         padding: 10px 18px;
         min-height: 48px;
         border-radius: 5px;
-        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.55);
+        transform: skewX(-6deg);
+        box-shadow: 4px 4px 0 #110c1c;
         transition: transform 0.1s ease, filter 0.12s ease;
       }
-      .plate-btn-alt:hover { filter: brightness(1.06); transform: translateY(-1px); }
-      .plate-btn-alt:active { transform: translateY(2px); }
+      .plate-btn-alt:hover { filter: brightness(1.08); transform: skewX(-6deg) translate(-1px, -1px); }
+      .plate-btn-alt:active { transform: skewX(-6deg) translate(2px, 2px); box-shadow: 2px 2px 0 #110c1c; }
 
       .plate-btn-dark {
         pointer-events: auto;
         cursor: pointer;
-        border: 2.5px solid var(--sign-border);
-        background: #171d24;
+        border: 3px solid #110c1c;
+        background: #231d3d;
         color: var(--ink);
         font-weight: 900;
+        font-style: italic;
         font-size: 13px;
-        letter-spacing: 0.12em;
+        letter-spacing: 0.1em;
         text-transform: uppercase;
         padding: 10px 18px;
         min-height: 48px;
         border-radius: 5px;
-        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.55);
+        transform: skewX(-6deg);
+        box-shadow: 4px 4px 0 #110c1c;
         transition: transform 0.1s ease, background 0.12s ease;
       }
-      .plate-btn-dark:hover { background: #232c36; }
+      .plate-btn-dark:hover { background: #362d5c; }
 
       /* Bare road-sign text link controls (zero boxes, zero blur!) */
       .bare-btn {
@@ -213,10 +221,12 @@
       #hud-meters {
         font-variant-numeric: tabular-nums;
         font-weight: 900;
-        font-size: clamp(34px, 5vw, 52px);
-        line-height: 0.96;
+        font-style: italic;
+        font-size: clamp(36px, 5.2vw, 54px);
+        line-height: 0.94;
         letter-spacing: 0.02em;
         color: var(--ink);
+        transform: skewX(-6deg);
         text-shadow: var(--edge-shadow);
       }
 
@@ -315,21 +325,28 @@
       .sign-sheet {
         width: min(92vw, 420px);
         padding: 24px 22px 20px;
-        background: var(--sign-green);
-        border: 4px solid var(--sign-border);
+        background:
+          radial-gradient(rgba(17, 12, 28, 0.18) 1.5px, transparent 1.6px) 0 0 / 10px 10px,
+          var(--sign-green);
+        border: 4px solid #110c1c;
         border-radius: 8px;
-        box-shadow: 0 10px 0 rgba(0, 0, 0, 0.52), 0 24px 60px rgba(0, 0, 0, 0.72);
+        transform: rotate(-1deg);
+        box-shadow: 8px 8px 0 #110c1c, 0 24px 60px rgba(17, 12, 28, 0.55);
         text-align: center;
       }
 
       .sign-tag {
         display: inline-block;
         background: var(--sign-yellow);
-        color: #141210;
+        color: #110c1c;
+        border: 2.5px solid #110c1c;
+        box-shadow: 3px 3px 0 #110c1c;
+        transform: skewX(-8deg);
         font-size: 11px;
         font-weight: 900;
-        letter-spacing: 0.16em;
-        padding: 4px 10px;
+        font-style: italic;
+        letter-spacing: 0.14em;
+        padding: 4px 12px;
         border-radius: 3px;
         margin-bottom: 10px;
       }
@@ -337,10 +354,11 @@
       .sign-headline {
         font-size: clamp(28px, 5.2vw, 38px);
         font-weight: 900;
-        letter-spacing: 0.04em;
+        font-style: italic;
+        letter-spacing: 0.03em;
         line-height: 1.05;
         margin-bottom: 16px;
-        text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+        text-shadow: var(--edge-sm);
       }
 
       .sign-grid {
@@ -351,8 +369,9 @@
       }
 
       .sign-cell {
-        border: 1.5px solid rgba(236, 234, 224, 0.35);
+        border: 3px solid #110c1c;
         background: var(--sign-green-dark);
+        box-shadow: 3px 3px 0 #110c1c;
         border-radius: 4px;
         padding: 9px 6px;
       }
@@ -396,11 +415,29 @@
         transition: opacity 0.22s ease;
         z-index: 14;
       }
+
+      /* Zero-cost CSS graphic anime speed-lines ring around screen edges! */
+      #speedlines {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 11;
+        opacity: var(--speedline-opacity);
+        background: repeating-conic-gradient(
+          from 0deg at 50% 50%,
+          rgba(255, 255, 255, 0.85) 0deg 1.1deg,
+          transparent 1.1deg 9.5deg
+        );
+        -webkit-mask-image: radial-gradient(ellipse at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.9) 88%);
+        mask-image: radial-gradient(ellipse at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.9) 88%);
+        transition: opacity 0.18s ease;
+      }
     </style>
   </head>
   <body class="state-title">
     <h1 class="sr-only">HIGHWAY PIG — Continuous Free-Roam 3D Motorway Runner (140 kg to 52 kg)</h1>
     <div id="app"></div>
+    <div id="speedlines"></div>
 
     <!-- Pure bare road-sign typography directly over sky (NO box, NO blur!) -->
     <div id="hud">
