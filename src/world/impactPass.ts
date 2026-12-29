@@ -38,19 +38,26 @@ export const ImpactShiftShader = {
       vec2 centered = vUv - 0.5;
       float r2 = dot(centered, centered);
 
-      // Subtle fast-path when idle (zero overhead in calm REAL mode)
-      if (uSplit < 0.0002 && uPosterize < 0.005 && uEdgeInk < 0.005) {
+      // Calm REAL fast-path (zero overhead when idle!)
+      float activeSplit = uSplit + uComicMode * 0.0012;
+      if (activeSplit < 0.0002 && uPosterize < 0.005 && uEdgeInk < 0.005 && uComicMode < 0.5) {
         gl_FragColor = texture2D(tDiffuse, vUv);
         return;
       }
 
-      // Radial + horizontal silkscreen RGB chromatic split!
+      // Radial + horizontal silkscreen RGB Misregister bleed (subtle always-on in COMIC, loud on impacts!)
       vec2 dir = centered * (0.45 + uComicMode * 0.75) + vec2(0.55, 0.0);
-      vec2 off = dir * uSplit;
+      vec2 off = dir * activeSplit;
       float cr = texture2D(tDiffuse, clamp(vUv + off, vec2(0.001), vec2(0.999))).r;
       vec4 base = texture2D(tDiffuse, vUv);
       float cb = texture2D(tDiffuse, clamp(vUv - off, vec2(0.001), vec2(0.999))).b;
       vec3 col = vec3(cr, base.g, cb);
+
+      // Subtle analog film/paper grain in COMIC mode (matches The Witness stills!)
+      if (uComicMode > 0.5 && uPosterize <= 0.005) {
+        float fineGrain = (h21(gl_FragCoord.xy + floor(uTime * 12.0) * 19.3) - 0.5) * 0.032;
+        col += fineGrain;
+      }
 
       // Brief 140-200ms *The Witness* 2D high-contrast impact-frame posterization!
       if (uPosterize > 0.005 && uComicMode > 0.5) {
