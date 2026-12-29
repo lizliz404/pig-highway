@@ -35,6 +35,7 @@ import {
   createSlideBannerTexture,
   createWoodSlatTexture,
 } from '../view/textures';
+import { registerStyleSubtree } from './style';
 
 export type ObstacleKind = 'sedan' | 'van' | 'semi' | 'cones' | 'barrier' | 'livestock';
 
@@ -359,6 +360,13 @@ export class LivestockTruck {
 
     this.latchSparkAnchor.position.set(0.96, 1.85, 2.54);
     this.bodyGroup.add(this.latchSparkAnchor);
+
+    registerStyleSubtree(this.bodyGroup, {
+      outline: true,
+      outlineThickness: 0.028,
+      outlineMaxThickness: 0.085,
+      rimBoost: 1.15,
+    });
   }
 
   update(dt: number, wheelSpeed: number, time: number, tailgateAngle: number, bumpOffset: number): void {
@@ -374,6 +382,16 @@ export class LivestockTruck {
 }
 
 const POOL = new Map<ObstacleKind, VehicleObstacle[]>();
+
+function finalizeObstacleStyle(obs: VehicleObstacle): VehicleObstacle {
+  registerStyleSubtree(obs.mesh, {
+    outline: true,
+    outlineThickness: obs.kind === 'semi' ? 0.032 : obs.kind === 'cones' ? 0.018 : 0.026,
+    outlineMaxThickness: obs.kind === 'semi' ? 0.095 : 0.075,
+    rimBoost: obs.kind === 'semi' ? 1.2 : 1.05,
+  });
+  return obs;
+}
 
 function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
   const g = new Group();
@@ -547,7 +565,7 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
 
 export function acquireObstacle(kind: ObstacleKind, laneX: number, z: number, seed: number): VehicleObstacle {
   const bucket = POOL.get(kind);
-  const obs = bucket && bucket.length > 0 ? bucket.pop()! : buildObstacleFresh(kind, seed);
+  const obs = bucket && bucket.length > 0 ? bucket.pop()! : finalizeObstacleStyle(buildObstacleFresh(kind, seed));
   obs.x = laneX;
   obs.z = z;
   obs.nearMissed = false;

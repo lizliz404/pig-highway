@@ -69,4 +69,17 @@ typography:
 
 - **纯代码程序化几何与材质**：运猪车、高底盘半挂（含竖向铝筋、挡风玻璃遮阳罩、琥珀示宽灯）、轿车、厢货、锥桶、护栏、路灯、龙门架、多层松树与远山、140→52 kg 动态形变主角猪。
 - **程序化 Canvas 纹理外皮**（`src/view/textures.ts`）：高速绿牌、黄牌、`PORK CHOPS NEXT EXIT` 等搞笑广告牌、警示斜纹、木栅栏纹、车牌、水花软点与涟漪环。
-- **可控 Bloom 与色彩空间契约**：`ACESFilmicToneMapping`，低阈值白雾禁用；所有传入自定义 GLSL Shader 的颜色统一通过 `THREE.Color` 自动转换至线性空间，严禁把 sRGB 字节直喂线性片元着色器导致灰白洗屏。
+- **可控 Bloom 与色彩空间契约**：`ACESFilmicToneMapping` / `AgXToneMapping`，低阈值白雾禁用；所有传入自定义 GLSL Shader 的颜色统一通过 `THREE.Color` 自动转换至线性空间，严禁把 sRGB 字节直喂线性片元着色器导致灰白洗屏。
+
+---
+
+## 5. 可切换双美术风格（`STYLE: REAL` ↔ `STYLE: COMIC` · `T` 键）
+
+与兄弟项目 `Sizzle` 同款架构：两套美术外皮共享同一套 `src/sim/weightEngine.ts` 物理引擎、`src/game.ts` 状态机和 CC0 `.glb` 骨骼/车辆模型，通过 `src/world/style.ts` 缓存并实时切换（零重载、零 GPU 内存泄漏，持久化于 `localStorage['pig-highway-style']`）：
+
+| 风格 | 默认 | 渲染与材质 | 天空与路面 | UI 与特效 |
+| --- | :---: | --- | --- | --- |
+| **`REAL`** | ✅ | CC0 GLB + Poly Haven PBR + HDRI PMREM IBL + `AgXToneMapping` | 7 阶域扭曲体积云 + 6-tap 各向异性湿路反射与干胎痕 | 扁平写实高速路牌与克制水花/火花 |
+| **`COMIC`** | 可选 | 3 段赛璐璐 Toon + 旋转 Ben-Day 网点 + 骨骼绑定反面法线描边 | 阶梯渐变漫画天空 + 复古条纹太阳/3D 积云 + 闪电折线 + 赛璐璐路面 | `NoToneMapping`、倾斜漫画字体、硬阴影、速度线与 3D 拟声爆发（`OINK!` / `SKRRR!` / `UNDER IT!` / `BAM!!`） |
+
+**触发方式**：标题右下角与暂停面板 `STYLE: REAL | COMIC` 按钮（触控 `≥ 48px`，移动端 Active Run 自动隐藏以保持 `≥ 85%` 视野），或任意阶段按 **`T`** 键即时切换。

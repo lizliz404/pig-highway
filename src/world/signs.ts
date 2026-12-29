@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { GUARDRAIL_X } from '../config';
 import { createHighwaySignTexture, createYellowSignTexture } from '../view/textures';
+import { registerStyleSubtree } from './style';
 
 export class TitleHighwaySign {
   readonly root = new Group();
@@ -75,6 +76,7 @@ export class TitleHighwaySign {
     this.root.position.set(0, 0, this.initialZ);
     this.root.rotation.y = Math.PI; // faces -Z toward camera behind truck's rear bumper!
     scene.add(this.root);
+    registerStyleSubtree(this.root, { outline: true, outlineThickness: 0.028, outlineMaxThickness: 0.085 });
   }
 
   reset(): void {

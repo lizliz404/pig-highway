@@ -17,6 +17,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
+  ShaderMaterial,
   Shape,
   type Scene,
 } from 'three';
@@ -33,6 +34,8 @@ import {
   createHighwaySignTexture,
 } from '../view/textures';
 import type { RoadPbrMaps } from '../assets/loaders';
+import { registerStyleMesh, registerStyleSubtree } from './style';
+import type { ComicWeatherScript } from './weather';
 
 export interface StreetlightPos {
   x: number;
@@ -48,6 +51,9 @@ export class HighwayRoadside {
   private readonly billboardGroups: Group[] = [];
   private readonly sortedLampScratch: Group[] = [];
   private readonly lampResults: StreetlightPos[] = [];
+  private readonly comicVergeMats: ShaderMaterial[] = [];
+  private readonly comicHillNearMats: ShaderMaterial[] = [];
+  private readonly comicHillFarMats: ShaderMaterial[] = [];
 
   private readonly totalLampSpan = STREETLIGHT_COUNT * STREETLIGHT_SPACING;
 
@@ -102,16 +108,20 @@ export class HighwayRoadside {
       const verge = new Mesh(new BoxGeometry(160, 0.4, 520), earthMat);
       verge.position.set(side * (GUARDRAIL_X + 80.5), -0.22, 0);
       scene.add(verge);
+      const vt = registerStyleMesh(verge, { outline: false, halftoneBoost: 0.75, specIntensity: 0.02 });
+      if (vt) this.comicVergeMats.push(vt);
 
       const barrier = new Mesh(jerseyGeo, concreteMat);
       barrier.position.set(side * (GUARDRAIL_X + 0.18), 0, 0);
       barrier.receiveShadow = true;
       scene.add(barrier);
+      registerStyleMesh(barrier, { outline: true, outlineThickness: 0.026, outlineMaxThickness: 0.075 });
 
       // Metallic W-beam guardrail bolted slightly inner edge
       const rail = new Mesh(new BoxGeometry(0.14, 0.26, 460), steelMat);
       rail.position.set(side * (GUARDRAIL_X - 0.18), 0.72, 0);
       scene.add(rail);
+      registerStyleMesh(rail, { outline: true, outlineThickness: 0.02, outlineMaxThickness: 0.06 });
     }
 
     // Scrolling guardrail posts & alternating amber/red reflectors
@@ -129,6 +139,7 @@ export class HighwayRoadside {
       }
     }
     scene.add(this.postsGroup);
+    registerStyleSubtree(this.postsGroup, { outline: true, outlineThickness: 0.018, outlineMaxThickness: 0.05 });
 
     // Tall warm sodium cobra-head streetlights lining both sides
     const poleGeo = new CylinderGeometry(0.085, 0.135, 8.8, 8);
@@ -153,6 +164,7 @@ export class HighwayRoadside {
       this.lampGroups.push(pair);
       this.sortedLampScratch.push(pair);
       scene.add(pair);
+      registerStyleSubtree(pair, { outline: true, outlineThickness: 0.022, outlineMaxThickness: 0.065 });
     }
 
     // Textured overhead motorway truss gantries (ZERO blank green rectangles!)
@@ -192,6 +204,7 @@ export class HighwayRoadside {
       }
       this.gantryGroups.push(g);
       scene.add(g);
+      registerStyleSubtree(g, { outline: true, outlineThickness: 0.028, outlineMaxThickness: 0.085 });
     }
 
     // Gritty Concrete Motorway Overpass Bridges spanning high overhead!
@@ -218,6 +231,7 @@ export class HighwayRoadside {
       }
       this.bridgeGroups.push(b);
       scene.add(b);
+      registerStyleSubtree(b, { outline: true, outlineThickness: 0.03, outlineMaxThickness: 0.095 });
     }
 
     // Comedic backlit roadside billboards
@@ -248,6 +262,7 @@ export class HighwayRoadside {
       g.add(postL, postR, backing, face);
       this.billboardGroups.push(g);
       scene.add(g);
+      registerStyleSubtree(g, { outline: true, outlineThickness: 0.026, outlineMaxThickness: 0.085 });
     });
 
     // Organic layered distant horizon treeline & rolling ridge silhouettes (both +Z Title & -Z Play!)
@@ -280,9 +295,16 @@ export class HighwayRoadside {
 
     for (const side of [-1, 1]) {
       // Near organic treeline silhouette (spans both behind Title truck +Z and far down Play -Z!)
-      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 18), 460, 12.5, side === 1 ? 1.3 : 4.2, 0x0e1318));
+      const near = buildRidgeRibbon(0, side * (GUARDRAIL_X + 18), 460, 12.5, side === 1 ? 1.3 : 4.2, 0x0e1318);
+      scene.add(near);
+      const nt = registerStyleMesh(near, { outline: true, outlineThickness: 0.08, outlineMaxThickness: 0.25, outlineFadeDist: 280, halftoneBoost: 0.55, specIntensity: 0.0 });
+      if (nt) this.comicHillNearMats.push(nt);
+
       // Distant taller mountain/hill ridge layer for rich depth parallax
-      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 46), 480, 26.0, side === 1 ? 2.7 : 5.9, 0x131922));
+      const far = buildRidgeRibbon(0, side * (GUARDRAIL_X + 46), 480, 26.0, side === 1 ? 2.7 : 5.9, 0x131922);
+      scene.add(far);
+      const ft = registerStyleMesh(far, { outline: false, halftoneBoost: 0.35, specIntensity: 0.0 });
+      if (ft) this.comicHillFarMats.push(ft);
     }
 
     // Subtle distant twilight valley/town pinprick lights (keeps dusk/storm mountains alive, not dead black!)
@@ -298,6 +320,12 @@ export class HighwayRoadside {
       pin.position.set(lx, ly, lz);
       scene.add(pin);
     }
+  }
+
+  applyWeather(comic: ComicWeatherScript): void {
+    for (const m of this.comicVergeMats) m.uniforms.uBaseColor.value.setHex(comic.vergeColor);
+    for (const m of this.comicHillNearMats) m.uniforms.uBaseColor.value.setHex(comic.hillNearColor);
+    for (const m of this.comicHillFarMats) m.uniforms.uBaseColor.value.setHex(comic.hillFarColor);
   }
 
   update(dt: number, speed: number): void {

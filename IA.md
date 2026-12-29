@@ -74,6 +74,7 @@ Legend: **`SHOW`** = visible & interactive/active · **`DIM`** = minimal low-opa
 | **`#callout`** (Upper-Center `22%` Y) | High-energy ephemeral toast (`CLOSE +5 -2.8KG`, `UNDER-SLIDE +10 -4.6KG`, `105 KG · HURDLE UNLOCKED!`, weather name). `pointer-events: none`, auto-fades in `0.92 s`. | **TEMP** (on weather cycle) | — | **TEMP** (`0.92 s`) | — | **TEMP** (on weather cycle) |
 | **`#micro-teach`** (Upper-Mid `30%` Y) | One-time non-modal gesture cue on player's very first cone/semi (`↓ SLIDE UNDER` / `下滑铲钻底盘`, keyboard vs touch adaptive). Persisted in `localStorage`; never repeats once executed. | — | — | **TEMP** (1st run only, `≤ 2.4 s`) | — | — |
 | **`#title-overlay`** (`DROP & RUN` CTA + 1-line adaptive control hint) | Bottom-anchored interstate-green primary button + device-adaptive 1-line verb legend (keyboard vs touch). | **SHOW** | — | — | — | — |
+| **`#btn-style`** (`STYLE: REAL / COMIC`) | Live Sizzle-style art-direction toggle (`T` key works on Title, Pause, and Active Run; persisted in `localStorage['pig-highway-style']`). **Hidden on mobile Active Run** to keep swipe zone 100% unobstructed. | **SHOW** | — | **DIM** (desktop corner only; tucked in Pause on mobile portrait!) | **SHOW** (in Pause sheet) | **SHOW** |
 | **`#btn-weather`** (`WX: TWILIGHT / STORM / SUNNY / FOG`) | Cycles the 4 weather packs (`W` on Title/GameOver). **Hidden during Active Run** to prevent accidental mid-dodge taps and keep canvas clean! | **SHOW** | — | — | **SHOW** (in Pause sheet) | **SHOW** |
 | **`#btn-cam`** (`CAM: 3P / 1P`) | Toggles 3rd-person pig view ↔ 1st-person snout cam (`V`). | **SHOW** | — | **DIM** (desktop corner only; tucked in Pause on mobile portrait!) | **SHOW** (in Pause sheet) | **SHOW** |
 | **`#btn-mute`** (`SFX: ON / OFF`) | Toggles procedural WebAudio mute (`M`). | **SHOW** | — | **DIM** (desktop corner only; tucked in Pause on mobile portrait!) | **SHOW** (in Pause sheet) | **SHOW** |
@@ -134,6 +135,7 @@ All bindings read **`KeyboardEvent.code`** (layout-independent) and call **`even
 | **Start / Drop Again / Confirm** | `Space` / `Enter` | `Space` / `Enter` | Click / Tap primary CTA | Title, Game Over |
 | **Pause / Resume** | `Escape` / `KeyP` | `Escape` / `KeyP` | Top-right Pause button | Active Run, Pause |
 | **Back to Title** | `Escape` | `Escape` | Pause / Game Over `Title` button | Pause, Game Over |
+| **Toggle Art Style (`REAL` ↔ `COMIC`)** | `KeyT` | `KeyT` | `STYLE` button (Title / Pause / Game Over / Desktop corner) | All |
 | **Cycle Weather** | `KeyW` (Title/Game Over only) | — | `WX` button | Title, Pause, Game Over |
 | **Toggle 3P / 1P Snout Cam** | `KeyV` | `KeyV` | `CAM` button | All (except Intro) |
 | **Toggle Audio Mute** | `KeyM` | `KeyM` | `SFX` button | All |

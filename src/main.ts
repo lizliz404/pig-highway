@@ -10,6 +10,7 @@ import {
   DirectionalLight,
   FogExp2,
   HemisphereLight,
+  NoToneMapping,
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
@@ -35,12 +36,15 @@ import { PigAudio } from './audio/sfx';
 import { PigGameState } from './game';
 import { ROAD_HALF_PLAYABLE_X, canClearObstacle } from './sim/weightEngine';
 import { HeroPig } from './view/pig';
+import { ComicFx } from './world/comicFx';
 import { HighwayParticles } from './world/particles';
 import { detectQualityProfile } from './world/quality';
 import { WetHighwayRoad } from './world/road';
 import { HighwayRoadside } from './world/roadside';
 import { TitleHighwaySign } from './world/signs';
 import { TwilightSky } from './world/sky';
+import { applyGlobalStyle, loadArtStyle, saveArtStyle, type ArtStyle } from './world/style';
+import { setToonLightning, setToonResolution, updateToonWeather } from './world/toonShader';
 import {
   LivestockTruck,
   acquireObstacle,
@@ -72,6 +76,8 @@ const btnPauseTitle = document.getElementById('btn-pause-title')!;
 const pWx = document.getElementById('p-wx')!;
 const pCam = document.getElementById('p-cam')!;
 const pSfx = document.getElementById('p-sfx')!;
+const pStyle = document.getElementById('p-style')!;
+const btnStyle = document.getElementById('btn-style')!;
 const btnWeather = document.getElementById('btn-weather')!;
 const btnCam = document.getElementById('btn-cam')!;
 const btnMute = document.getElementById('btn-mute')!;
@@ -94,11 +100,11 @@ const goSub = document.getElementById('go-sub')!;
 const isCoarseDefault = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 function syncInputHints(touchMode: boolean): void {
   if (touchMode) {
-    titleHint.textContent = 'Drag 1:1 to Steer · Flick ↑ Hop · Hold ↓ Slide';
+    titleHint.textContent = 'Drag 1:1 Steer · Flick ↑ Hop · Hold ↓ Slide';
     goSub.textContent = 'Tap DROP AGAIN · Share your weight loss';
   } else {
-    titleHint.textContent = 'Hold A/D Steer · Space/↑ Hop · S Slide · W Weather · V Cam';
-    goSub.textContent = 'Space / Enter to restart · W weather · V snout cam';
+    titleHint.textContent = 'Hold A/D Steer · Space/↑ Hop · S Slide · T Style · W Weather · V Cam';
+    goSub.textContent = 'Space / Enter restart · T style · W weather · V cam';
   }
 }
 syncInputHints(isCoarseDefault);
@@ -106,6 +112,8 @@ syncInputHints(isCoarseDefault);
 const quality = detectQualityProfile();
 let activeWeatherId: WeatherId = 'twilight';
 let activeWeather = WEATHER_PRESETS[activeWeatherId];
+let activeStyle: ArtStyle = loadArtStyle();
+document.body.dataset.style = activeStyle;
 
 const renderer = new WebGLRenderer({
   antialias: quality.tier !== 'low',
@@ -114,11 +122,12 @@ const renderer = new WebGLRenderer({
 renderer.setPixelRatio(quality.pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
-renderer.toneMapping = AgXToneMapping;
-renderer.toneMappingExposure = activeWeather.exposure;
+renderer.toneMapping = activeStyle === 'comic' ? NoToneMapping : AgXToneMapping;
+renderer.toneMappingExposure = activeStyle === 'comic' ? activeWeather.comic.exposure : activeWeather.exposure;
 renderer.shadowMap.enabled = quality.tier !== 'low';
 renderer.localClippingEnabled = false;
 app.appendChild(renderer.domElement);
+setToonResolution(window.innerWidth, window.innerHeight);
 
 const scene = new Scene();
 const fog = new FogExp2(activeWeather.fogColor, activeWeather.fogDensity);
@@ -164,6 +173,7 @@ const road = new WetHighwayRoad(scene, quality, activeWeather.fogColor, activeWe
 const roadside = new HighwayRoadside(scene, assets.concrete);
 const titleSign = new TitleHighwaySign(scene);
 const particles = new HighwayParticles(scene, quality.rainCount, quality.sprayMaxParticles);
+const comicFx = new ComicFx(scene);
 const heroTruck = new LivestockTruck();
 heroTruck.root.rotation.y = Math.PI;
 scene.add(heroTruck.root);
@@ -192,9 +202,12 @@ let lightningTimer = 4.5;
 let lightningFlash = 0;
 
 function syncToggleLabels(): void {
+  const styleText = activeStyle === 'comic' ? 'STYLE: COMIC' : 'STYLE: REAL';
   const wxText = `WX: ${activeWeather.shortLabel}`;
   const camText = firstPerson ? 'CAM: 1P' : 'CAM: 3P';
   const sfxText = audio.isMuted() ? 'SFX: OFF' : 'SFX: ON';
+  btnStyle.textContent = styleText;
+  pStyle.textContent = styleText;
   btnWeather.textContent = wxText;
   pWx.textContent = wxText;
   btnCam.textContent = camText;
@@ -206,41 +219,84 @@ function syncToggleLabels(): void {
 function applyWeather(id: WeatherId, notify = false): void {
   activeWeatherId = id;
   activeWeather = WEATHER_PRESETS[id];
-  fog.color.setHex(activeWeather.fogColor);
-  fog.density = activeWeather.fogDensity;
-  hemi.color.setHex(activeWeather.hemiSky);
-  hemi.groundColor.setHex(activeWeather.hemiGround);
-  hemi.intensity = activeWeather.hemiIntensity;
-  sunsetKey.color.setHex(activeWeather.keyColor);
-  sunsetKey.intensity = activeWeather.keyIntensity;
-  sunsetKey.position.set(...activeWeather.keyPos);
-  rimFill.color.setHex(activeWeather.rimColor);
-  rimFill.intensity = activeWeather.rimIntensity;
-  renderer.toneMappingExposure = activeWeather.exposure;
+  const isComic = activeStyle === 'comic';
+  const cw = activeWeather.comic;
 
-  sky.applyWeather(scene, activeWeather);
+  document.body.dataset.style = activeStyle;
+  renderer.toneMapping = isComic ? NoToneMapping : AgXToneMapping;
+  renderer.toneMappingExposure = isComic ? cw.exposure : activeWeather.exposure;
+
+  updateToonWeather({
+    keyDir: cw.keyPos,
+    keyColor: cw.toonKeyColor,
+    midTint: cw.toonMidTint,
+    shadowTint: cw.toonShadowTint,
+    rimColor: cw.toonRimColor,
+    rimStrength: cw.toonRimStrength,
+    inkColor: cw.toonInkColor,
+    fogColor: cw.fogColor,
+    fogDensity: cw.fogDensity,
+    dotScale: cw.dotScale,
+    dotStrength: cw.dotStrength,
+    lightning: lightningFlash * 0.85,
+  });
+
+  fog.color.setHex(isComic ? cw.fogColor : activeWeather.fogColor);
+  fog.density = isComic ? cw.fogDensity : activeWeather.fogDensity;
+  hemi.color.setHex(isComic ? cw.hemiSky : activeWeather.hemiSky);
+  hemi.groundColor.setHex(isComic ? cw.hemiGround : activeWeather.hemiGround);
+  hemi.intensity = isComic ? cw.hemiIntensity : activeWeather.hemiIntensity;
+  sunsetKey.color.setHex(isComic ? cw.keyColor : activeWeather.keyColor);
+  sunsetKey.intensity = isComic ? cw.keyIntensity : activeWeather.keyIntensity;
+  sunsetKey.position.set(...(isComic ? cw.keyPos : activeWeather.keyPos));
+  rimFill.color.setHex(isComic ? cw.rimColor : activeWeather.rimColor);
+  rimFill.intensity = isComic ? cw.rimIntensity : activeWeather.rimIntensity;
+
+  sky.applyWeather(scene, activeWeather, activeStyle);
+  roadside.applyWeather(cw);
   road.applyWeather(
-    activeWeather.fogColor,
-    activeWeather.fogDensity,
-    activeWeather.wetness,
-    activeWeather.roadLightMult,
+    isComic ? cw.fogColor : activeWeather.fogColor,
+    isComic ? cw.fogDensity : activeWeather.fogDensity,
+    isComic ? cw.wetness : activeWeather.wetness,
+    isComic ? cw.roadLightMult : activeWeather.roadLightMult,
     activeWeather.roadBaseBrightness,
-    activeWeather.puddleThreshold,
+    isComic ? cw.puddleThreshold : activeWeather.puddleThreshold,
+    cw,
+    activeStyle,
   );
   particles.applyWeather(
     activeWeather.precipMode,
-    activeWeather.rainOpacity,
-    activeWeather.rainWindX,
-    activeWeather.rainSpeed,
-    activeWeather.splashColor,
+    isComic ? cw.rainOpacity : activeWeather.rainOpacity,
+    isComic ? cw.rainWindX : activeWeather.rainWindX,
+    isComic ? cw.rainSpeed : activeWeather.rainSpeed,
+    isComic ? cw.splashColor : activeWeather.splashColor,
+    isComic ? cw.rainColor : undefined,
+    activeStyle,
   );
-  setWeatherBeamOpacity(firstPerson ? 0 : activeWeather.beamOpacity);
+  setWeatherBeamOpacity(firstPerson ? 0 : (isComic ? cw.beamOpacity : activeWeather.beamOpacity));
   if (bloomPass) {
-    bloomPass.strength = activeWeather.bloomStrength;
-    bloomPass.threshold = activeWeather.bloomThreshold;
+    bloomPass.strength = isComic ? cw.bloomStrength : activeWeather.bloomStrength;
+    bloomPass.threshold = isComic ? cw.bloomThreshold : activeWeather.bloomThreshold;
+  }
+  applyGlobalStyle(activeStyle);
+  comicFx.enabled = isComic;
+  if (!isComic) {
+    comicFx.clear();
+    document.documentElement.style.setProperty('--speedline-opacity', '0');
   }
   syncToggleLabels();
-  if (notify) showCallout(activeWeather.label);
+  if (notify) showCallout(isComic ? cw.label : activeWeather.label);
+}
+
+function setArtStyle(style: ArtStyle, persist = true, notify = false): void {
+  activeStyle = style;
+  if (persist) saveArtStyle(style);
+  applyWeather(activeWeatherId, false);
+  if (notify) showCallout(style === 'comic' ? 'STYLE: COMIC' : 'STYLE: REAL');
+}
+
+function toggleArtStyle(): void {
+  setArtStyle(activeStyle === 'real' ? 'comic' : 'real', true, true);
 }
 
 const obstacles: VehicleObstacle[] = [];
@@ -293,24 +349,31 @@ game.events = {
     const sp = new Vector3();
     heroTruck.latchSparkAnchor.getWorldPosition(sp);
     particles.emitSparks(sp.x, sp.y, sp.z, 28);
+    comicFx.pop('CLANK!', sp.x, sp.y + 0.8, sp.z, '#ff5436', 2.8, 0.72);
   },
   onSplashImpact: (x, z, power, ring) => {
     audio.playSplash(power);
-    if (ring) audio.playOink(1.18);
+    if (ring) {
+      audio.playOink(1.18);
+      comicFx.pop('OINK!', x, 1.45, z, '#ff7aa8', 2.8, 0.82);
+    }
     particles.emitSplash(x, 0.05, z, Math.round(28 * power), power, ring && activeWeather.wetness > 0.2);
   },
   onGuardrailScrape: (x) => {
     audio.playLatchClang();
     particles.emitSparks(x + Math.sign(x) * 0.4, 0.5, 0, 10);
+    comicFx.pop('SKRRR!', x, 1.3, 0, '#ffe438', 2.1, 0.55);
   },
   onJump: () => {
     audio.playJump();
     audio.playOink(1.15 + game.physics.jumpTier * 0.12);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 10, 0.45, false);
+    comicFx.pop(game.physics.jumpTier >= 3 ? 'WOOSH!' : 'OINK!', game.pigX, game.pigY + 1.55, game.pigZ, '#5effa8', 2.2, 0.6);
   },
   onSlide: () => {
     audio.playSlide();
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 12, 0.45, false);
+    comicFx.pop('SKRRR!', game.pigX, 1.15, game.pigZ, '#47e8ff', 2.2, 0.58);
   },
   onCloseCall: (pts, tag, kgLost, x, y) => {
     audio.playCloseCallHorn(tag === 'under_semi');
@@ -319,12 +382,16 @@ game.events = {
       tag === 'under_semi' ? `UNDER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : tag === 'vault' ? `OVER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : `CLOSE +${pts}  -${kgLost.toFixed(1)}KG`;
+    const burst = tag === 'under_semi' ? 'UNDER IT!' : tag === 'vault' ? 'WOOSH!' : `CLOSE +${pts}!`;
+    comicFx.pop(burst, x + 0.6, y + 1.65, game.pigZ - 0.5, tag === 'under_semi' ? '#ffe438' : '#ff6fa0', 2.65, 0.78);
+    comicFx.pop(`-${kgLost.toFixed(1)} KG!`, x - 0.65, y + 2.35, game.pigZ - 0.8, '#5effa8', 2.1, 0.76);
     showCallout(label);
   },
   onMilestone: (_kg, label) => {
     audio.playWeightMilestone();
     audio.playOink(1.36);
     particles.emitSweat(game.pigX, game.pigY + 0.6, game.pigZ, 22);
+    comicFx.pop(`${_kg} KG!`, game.pigX, game.pigY + 2.1, game.pigZ - 1.0, '#ffe438', 3.0, 0.92);
     showCallout(label);
   },
   onCrash: () => {
@@ -333,6 +400,7 @@ game.events = {
     audio.playCrash();
     particles.emitSparks(game.pigX, 0.6, game.pigZ, 20);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 22, 0.85, activeWeather.wetness > 0.2);
+    comicFx.pop('BAM!!', game.pigX, 1.8, game.pigZ, '#ff3b52', 3.4, 0.95);
     updateGameOverUI();
   },
   onIdleOink: () => audio.playOink(0.95),
@@ -344,6 +412,7 @@ game.events = {
   onClearObstacles: () => {
     clearAllObstacles();
     particles.clearBursts();
+    comicFx.clear();
   },
   onSeedOncomingReveal: () => seedRevealTraffic(),
 };
@@ -415,7 +484,8 @@ function toggleCameraMode(): void {
   firstPerson = !firstPerson;
   pig.fpvRig.visible = firstPerson && game.phase === 'playing';
   pig.root.visible = !(firstPerson && game.phase === 'playing');
-  setWeatherBeamOpacity(firstPerson ? 0 : activeWeather.beamOpacity);
+  const isComic = activeStyle === 'comic';
+  setWeatherBeamOpacity(firstPerson ? 0 : (isComic ? activeWeather.comic.beamOpacity : activeWeather.beamOpacity));
   syncToggleLabels();
 }
 
@@ -439,6 +509,8 @@ btnPause.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePau
 btnResume.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
 btnPauseRestart.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
 btnPauseTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
+btnStyle.addEventListener('click', (e) => { e.stopPropagation(); toggleArtStyle(); });
+pStyle.addEventListener('click', (e) => { e.stopPropagation(); toggleArtStyle(); });
 btnWeather.addEventListener('click', (e) => { e.stopPropagation(); cycleWeather(); });
 pWx.addEventListener('click', (e) => { e.stopPropagation(); cycleWeather(); });
 btnCam.addEventListener('click', (e) => { e.stopPropagation(); toggleCameraMode(); });
@@ -467,6 +539,7 @@ window.addEventListener('keydown', (e) => {
   audio.unlock();
   syncInputHints(false);
 
+  if (code === 'KeyT') { toggleArtStyle(); return; }
   if (code === 'KeyV') { toggleCameraMode(); return; }
   if (code === 'KeyM') { handleMute(); return; }
   if (code === 'Escape' || code === 'KeyP') {
@@ -569,6 +642,7 @@ function handleViewportResize(): void {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
+  setToonResolution(w, h);
   if (composer) composer.setSize(w, h);
   if (bloomPass) bloomPass.resolution.set(w * 0.5, h * 0.5);
 }
@@ -793,6 +867,12 @@ function updateHUD(dt: number): void {
 
   const combinedFlash = Math.max(game.flashAlpha, lightningFlash * 0.24);
   flashEl.style.opacity = combinedFlash > 0.01 ? combinedFlash.toFixed(3) : '0';
+
+  const speedLineAmt =
+    activeStyle === 'comic' && game.phase === 'playing'
+      ? Math.max(0, Math.min(0.44, 0.08 + game.physics.leanness * 0.34 + (game.slideBlend > 0.25 ? 0.14 : 0)))
+      : 0;
+  document.documentElement.style.setProperty('--speedline-opacity', speedLineAmt.toFixed(3));
 }
 
 let lastTime = performance.now();
@@ -821,8 +901,10 @@ function animate(now: number): void {
     }
     lightningFlash = Math.max(0, lightningFlash - rawDt * 3.8);
     sky.setLightning(lightningFlash);
+    setToonLightning(lightningFlash * 0.85);
   } else {
     lightningFlash = 0;
+    setToonLightning(0);
   }
 
   titleSign.update(effDt, game.phase !== 'title', scrollSpeed);
@@ -878,6 +960,7 @@ function animate(now: number): void {
   roadside.update(effDt, scrollSpeed);
   updateTraffic(effDt);
   particles.update(effDt, scrollSpeed);
+  comicFx.update(effDt);
 
   updateCamera(rawDt);
   sky.update(effDt, camera.position);
@@ -899,6 +982,7 @@ requestAnimationFrame(animate);
 (window as unknown as { __PIG_DEBUG__?: unknown }).__PIG_DEBUG__ = {
   getState: () => ({
     phase: game.phase,
+    style: activeStyle,
     weather: activeWeatherId,
     meters: Math.round(game.meters),
     weightKg: Number(game.weightKg.toFixed(1)),
@@ -907,9 +991,12 @@ requestAnimationFrame(animate);
     jumpTier: game.physics.jumpTier,
     quality: quality.tier,
   }),
+  setStyle: (style: ArtStyle) => {
+    setArtStyle(style, false, false);
+  },
   setWeather: (id: WeatherId, triggerLightning = false) => {
     applyWeather(id, false);
-    if (triggerLightning) { lightningFlash = 0.85; sky.setLightning(0.85); }
+    if (triggerLightning) { lightningFlash = 0.85; sky.setLightning(0.85); setToonLightning(0.7); }
   },
   setIntroOrbit: (introTime: number, orbitRad: number, pigY = 0.4) => {
     particles.clearBursts();
@@ -946,7 +1033,14 @@ requestAnimationFrame(animate);
     obstacles.push(o1, o2, o3, o4);
     scene.add(o1.mesh, o2.mesh, o3.mesh, o4.mesh);
     syncBodyStateClass();
-    if (closeCount > 0) showCallout('UNDER IT +10  -4.6KG');
+    if (closeCount > 0) {
+      showCallout('UNDER IT +10  -4.6KG');
+      comicFx.pop('UNDER IT!', xPos + 1.5, 2.05, -2.2, '#ffe438', 3.0, 2.4);
+      comicFx.pop('-4.6 KG!', xPos - 1.6, 2.55, -2.4, '#5effa8', 2.4, 2.4);
+      comicFx.pop('SKRRR!', xPos + 0.4, 1.35, -1.2, '#47e8ff', 2.3, 2.4);
+    } else if (weightKg >= 120) {
+      comicFx.pop('OINK!', xPos + 1.6, 2.0, -2.2, '#ff7aa8', 2.6, 2.4);
+    }
   },
   stageGameOver: (meters: number, weightKg: number, closeCount: number) => {
     titleOverlay.classList.add('hidden');

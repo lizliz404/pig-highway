@@ -7,6 +7,71 @@
 
 export type WeatherId = 'storm' | 'twilight' | 'sunny' | 'fog';
 
+export interface ComicWeatherScript {
+  label: string;
+  skyZenith: number;
+  skyMid: number;
+  skyHorizon: number;
+  skySunGlow: number;
+  skySunDisc: number;
+  cloudCoverage: number;
+  cloudDarkColor: [number, number, number];
+  cloudLitColor: [number, number, number];
+  cloudHex: number;
+
+  // Global Toon / Ben-Day Halftone color script
+  toonKeyColor: number;
+  toonMidTint: number;
+  toonShadowTint: number;
+  toonRimColor: number;
+  toonRimStrength: number;
+  toonInkColor: number;
+  dotScale: number;
+  dotStrength: number;
+
+  // Fog & lighting
+  fogColor: number;
+  fogDensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  keyColor: number;
+  keyIntensity: number;
+  keyPos: [number, number, number];
+  rimColor: number;
+  rimIntensity: number;
+  exposure: number;
+
+  // Stylized graphic road behavior
+  wetness: number;
+  roadLightMult: number;
+  roadBaseColor: number;
+  roadShadeColor: number;
+  roadShoulderColor: number;
+  roadDashColor: number;
+  roadCenterColor: number;
+  roadReflectTint: number;
+  puddleThreshold: number;
+
+  // Hills & stylized foliage colors
+  hillNearColor: number;
+  hillFarColor: number;
+  vergeColor: number;
+
+  // Post-processing selective bloom
+  bloomStrength: number;
+  bloomThreshold: number;
+  beamOpacity: number;
+
+  // Particles & weather events
+  rainColor: number;
+  rainOpacity: number;
+  rainWindX: number;
+  rainSpeed: number;
+  hasSunbeams: boolean;
+  splashColor: [number, number, number];
+}
+
 export interface WeatherPreset {
   id: WeatherId;
   label: string;
@@ -55,6 +120,9 @@ export interface WeatherPreset {
   rainSpeed: number;
   hasLightning: boolean;
   splashColor: [number, number, number]; // water spray vs warm road dust in sunny!
+
+  // Paired Spider-Verse comic color script (swapped live via T / STYLE button!)
+  comic: ComicWeatherScript;
 }
 
 export const WEATHER_ORDER: readonly WeatherId[] = ['twilight', 'storm', 'sunny', 'fog'];
@@ -98,6 +166,58 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     rainSpeed: 24.0,
     hasLightning: false,
     splashColor: [0.72, 0.88, 1.0],
+    comic: {
+      label: 'CORAL TWILIGHT',
+      skyZenith: 0x20134a,
+      skyMid: 0x7b2c6f,
+      skyHorizon: 0xff6e42,
+      skySunGlow: 0xffcc4d,
+      skySunDisc: 0xffe46b,
+      cloudCoverage: 0.48,
+      cloudDarkColor: [0.24, 0.11, 0.35],
+      cloudLitColor: [1.0, 0.65, 0.42],
+      cloudHex: 0xffc6a8,
+      toonKeyColor: 0xffc684,
+      toonMidTint: 0x8a4d9e,
+      toonShadowTint: 0x2c1652,
+      toonRimColor: 0xffae42,
+      toonRimStrength: 0.82,
+      toonInkColor: 0x140b24,
+      dotScale: 6.0,
+      dotStrength: 0.46,
+      fogColor: 0x4c235c,
+      fogDensity: 0.0068,
+      hemiSky: 0xff8f68,
+      hemiGround: 0x2b174a,
+      hemiIntensity: 1.15,
+      keyColor: 0xffc278,
+      keyIntensity: 2.0,
+      keyPos: [14, 22, -40],
+      rimColor: 0xff8c5a,
+      rimIntensity: 1.1,
+      exposure: 1.0,
+      wetness: 0.84,
+      roadLightMult: 1.15,
+      roadBaseColor: 0x251b45,
+      roadShadeColor: 0x171030,
+      roadShoulderColor: 0x3b265c,
+      roadDashColor: 0xfff3df,
+      roadCenterColor: 0xffb830,
+      roadReflectTint: 0xff8254,
+      puddleThreshold: 0.46,
+      hillNearColor: 0x281345,
+      hillFarColor: 0x461c63,
+      vergeColor: 0x32184a,
+      bloomStrength: 0.12,
+      bloomThreshold: 1.38,
+      beamOpacity: 0.044,
+      rainColor: 0xffd7b8,
+      rainOpacity: 0.42,
+      rainWindX: 0.55,
+      rainSpeed: 24.0,
+      hasSunbeams: false,
+      splashColor: [1.0, 0.82, 0.65],
+    },
   },
 
   storm: {
@@ -138,6 +258,58 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     rainSpeed: 31.0,
     hasLightning: true,
     splashColor: [0.76, 0.90, 1.0],
+    comic: {
+      label: 'COBALT STORM',
+      skyZenith: 0x071a52,
+      skyMid: 0x1445a8,
+      skyHorizon: 0x3290f5,
+      skySunGlow: 0xffe438,
+      skySunDisc: 0x7ae2ff,
+      cloudCoverage: 0.78,
+      cloudDarkColor: [0.06, 0.14, 0.36],
+      cloudLitColor: [0.34, 0.62, 1.0],
+      cloudHex: 0x5d8fff,
+      toonKeyColor: 0xb0e2ff,
+      toonMidTint: 0x2856ba,
+      toonShadowTint: 0x0b1a4d,
+      toonRimColor: 0x47f0ff,
+      toonRimStrength: 0.92,
+      toonInkColor: 0x090f24,
+      dotScale: 6.0,
+      dotStrength: 0.50,
+      fogColor: 0x123278,
+      fogDensity: 0.0086,
+      hemiSky: 0x62b2ff,
+      hemiGround: 0x0c1b47,
+      hemiIntensity: 1.05,
+      keyColor: 0xbce6ff,
+      keyIntensity: 1.85,
+      keyPos: [-16, 26, -34],
+      rimColor: 0x4ce8ff,
+      rimIntensity: 1.25,
+      exposure: 1.0,
+      wetness: 0.96,
+      roadLightMult: 1.38,
+      roadBaseColor: 0x12224d,
+      roadShadeColor: 0x0a1433,
+      roadShoulderColor: 0x1a3269,
+      roadDashColor: 0xeaf7ff,
+      roadCenterColor: 0xffe438,
+      roadReflectTint: 0x52c4ff,
+      puddleThreshold: 0.34,
+      hillNearColor: 0x0c1d4a,
+      hillFarColor: 0x163278,
+      vergeColor: 0x0e2152,
+      bloomStrength: 0.12,
+      bloomThreshold: 1.42,
+      beamOpacity: 0.028,
+      rainColor: 0xffffff,
+      rainOpacity: 0.78,
+      rainWindX: 5.2,
+      rainSpeed: 34.0,
+      hasSunbeams: false,
+      splashColor: [0.68, 0.94, 1.0],
+    },
   },
 
   sunny: {
@@ -178,6 +350,58 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     rainSpeed: 3.2,
     hasLightning: false,
     splashColor: [0.92, 0.82, 0.66], // dry dusty skid!
+    comic: {
+      label: 'ANIME SUNNY',
+      skyZenith: 0x0088d6,
+      skyMid: 0x1ec2f5,
+      skyHorizon: 0xaef3ff,
+      skySunGlow: 0xfff5a8,
+      skySunDisc: 0xfff578,
+      cloudCoverage: 0.34,
+      cloudDarkColor: [0.58, 0.78, 0.96],
+      cloudLitColor: [1.0, 0.99, 0.94],
+      cloudHex: 0xffffff,
+      toonKeyColor: 0xfff6cf,
+      toonMidTint: 0x4ca6e6,
+      toonShadowTint: 0x265c9e,
+      toonRimColor: 0xfff28a,
+      toonRimStrength: 0.65,
+      toonInkColor: 0x13162b,
+      dotScale: 6.2,
+      dotStrength: 0.34,
+      fogColor: 0x8be4ff,
+      fogDensity: 0.0042,
+      hemiSky: 0xa8e8ff,
+      hemiGround: 0x7a685c,
+      hemiIntensity: 1.35,
+      keyColor: 0xfff4c4,
+      keyIntensity: 2.8,
+      keyPos: [26, 36, -24],
+      rimColor: 0xfff6b0,
+      rimIntensity: 0.9,
+      exposure: 1.0,
+      wetness: 0.06,
+      roadLightMult: 0.35,
+      roadBaseColor: 0x434a66,
+      roadShadeColor: 0x2d334d,
+      roadShoulderColor: 0x5c6482,
+      roadDashColor: 0xffffff,
+      roadCenterColor: 0xffc824,
+      roadReflectTint: 0xa8ecff,
+      puddleThreshold: 0.92,
+      hillNearColor: 0x29a66b,
+      hillFarColor: 0x43bfe0,
+      vergeColor: 0x58cc58,
+      bloomStrength: 0.08,
+      bloomThreshold: 1.42,
+      beamOpacity: 0.0,
+      rainColor: 0xfff3a8,
+      rainOpacity: 0.45,
+      rainWindX: 0.75,
+      rainSpeed: 3.6,
+      hasSunbeams: true,
+      splashColor: [1.0, 0.94, 0.76],
+    },
   },
 
   fog: {
@@ -218,6 +442,58 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     rainSpeed: 5.5,
     hasLightning: false,
     splashColor: [0.84, 0.89, 0.92],
+    comic: {
+      label: 'PASTEL MIST',
+      skyZenith: 0x6ea8b8,
+      skyMid: 0xb1a4d9,
+      skyHorizon: 0xf2d9eb,
+      skySunGlow: 0xffcf88,
+      skySunDisc: 0xffe09c,
+      cloudCoverage: 0.58,
+      cloudDarkColor: [0.64, 0.58, 0.78],
+      cloudLitColor: [0.98, 0.90, 0.96],
+      cloudHex: 0xf5e8f8,
+      toonKeyColor: 0xffe8c2,
+      toonMidTint: 0x8d82ba,
+      toonShadowTint: 0x4c4878,
+      toonRimColor: 0xffba52,
+      toonRimStrength: 0.85,
+      toonInkColor: 0x262040,
+      dotScale: 6.2,
+      dotStrength: 0.36,
+      fogColor: 0xc2b8df,
+      fogDensity: 0.0175,
+      hemiSky: 0xdad0f2,
+      hemiGround: 0x5c5b82,
+      hemiIntensity: 1.3,
+      keyColor: 0xffd79e,
+      keyIntensity: 1.5,
+      keyPos: [10, 18, -42],
+      rimColor: 0xffc05e,
+      rimIntensity: 1.0,
+      exposure: 1.0,
+      wetness: 0.42,
+      roadLightMult: 1.05,
+      roadBaseColor: 0x4a4c70,
+      roadShadeColor: 0x353757,
+      roadShoulderColor: 0x64648c,
+      roadDashColor: 0xf7f2ff,
+      roadCenterColor: 0xffb83d,
+      roadReflectTint: 0xffca7a,
+      puddleThreshold: 0.58,
+      hillNearColor: 0x768cb0,
+      hillFarColor: 0xa29cc9,
+      vergeColor: 0x699499,
+      bloomStrength: 0.14,
+      bloomThreshold: 1.36,
+      beamOpacity: 0.072,
+      rainColor: 0xf5ecff,
+      rainOpacity: 0.38,
+      rainWindX: 0.55,
+      rainSpeed: 4.8,
+      hasSunbeams: false,
+      splashColor: [0.92, 0.86, 1.0],
+    },
   },
 };
 

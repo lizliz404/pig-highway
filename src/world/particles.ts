@@ -9,6 +9,7 @@ import {
   CanvasTexture,
   LineBasicMaterial,
   LineSegments,
+  NormalBlending,
   Points,
   PointsMaterial,
   RingGeometry,
@@ -17,6 +18,7 @@ import {
   DoubleSide,
   type Scene,
 } from 'three';
+import type { ArtStyle } from './style';
 
 function createSoftDotTexture(): CanvasTexture {
   // Organic multi-puff wispy spray mist texture (zero ping-pong circles!)
@@ -47,6 +49,24 @@ function createSoftDotTexture(): CanvasTexture {
   mask.addColorStop(1, '#000');
   ctx.fillStyle = mask;
   ctx.fillRect(0, 0, 128, 128);
+  const tex = new CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createComicDotTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.beginPath();
+  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#161026';
+  ctx.stroke();
   const tex = new CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;
@@ -84,6 +104,9 @@ export class HighwayParticles {
   private readonly rainCount: number;
 
   private readonly burstPoints: Points;
+  private readonly burstMat: PointsMaterial;
+  private readonly realDotTex: CanvasTexture;
+  private readonly comicDotTex: CanvasTexture;
   private readonly burstPos: Float32Array;
   private readonly burstCol: Float32Array;
   private readonly bursts: BurstParticle[] = [];
@@ -125,9 +148,11 @@ export class HighwayParticles {
     const bGeo = new BufferGeometry();
     bGeo.setAttribute('position', new BufferAttribute(this.burstPos, 3));
     bGeo.setAttribute('color', new BufferAttribute(this.burstCol, 3));
+    this.realDotTex = createSoftDotTexture();
+    this.comicDotTex = createComicDotTexture();
     const bMat = new PointsMaterial({
       size: 0.17,
-      map: createSoftDotTexture(),
+      map: this.realDotTex,
       vertexColors: true,
       transparent: true,
       opacity: 0.48,
@@ -135,6 +160,7 @@ export class HighwayParticles {
       depthWrite: false,
       sizeAttenuation: true,
     });
+    this.burstMat = bMat;
     this.burstPoints = new Points(bGeo, bMat);
     this.burstPoints.frustumCulled = false;
     scene.add(this.burstPoints);
@@ -162,15 +188,30 @@ export class HighwayParticles {
     windX: number,
     fallSpeed: number,
     splashColor: [number, number, number],
+    rainColorHex?: number,
+    style: ArtStyle = 'real',
   ): void {
+    const modeChanged = this.precipMode !== mode;
     this.precipMode = mode;
     this.rainWindX = windX;
     this.rainSpeed = fallSpeed;
     this.splashColor = splashColor;
+    const isComic = style === 'comic';
     this.rainLines.visible = mode !== 'dust';
+    if (modeChanged) {
+      for (let i = 0; i < this.rainCount; i++) this.resetRainDrop(i, true);
+      this.rainLines.geometry.attributes.position.needsUpdate = true;
+    }
     const rm = this.rainLines.material as LineBasicMaterial;
     rm.opacity = opacity;
-    rm.color.setHex(mode === 'dust' ? 0xffe8b8 : mode === 'mist' ? 0xd8e4ea : 0xaec4db);
+    rm.color.setHex(
+      rainColorHex ?? (mode === 'dust' ? 0xffe8b8 : mode === 'mist' ? 0xd8e4ea : 0xaec4db),
+    );
+    this.burstMat.map = isComic ? this.comicDotTex : this.realDotTex;
+    this.burstMat.blending = isComic ? NormalBlending : AdditiveBlending;
+    this.burstMat.size = isComic ? 0.24 : 0.17;
+    this.burstMat.opacity = isComic ? 0.88 : 0.48;
+    this.burstMat.needsUpdate = true;
   }
 
   private resetRainDrop(i: number, randomY: boolean): void {

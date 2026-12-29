@@ -20,6 +20,7 @@ import {
   Vector3,
 } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { registerStyleSubtree } from '../world/style';
 
 export interface PigAnimState {
   fatness: number;
@@ -152,6 +153,19 @@ export class HeroPig {
     }
     this.fpvRig.add(fpvSnout);
     this.fpvRig.visible = false;
+
+    // Register sculpted GLB pig + headband + 1P snout for live REAL ↔ COMIC switching!
+    registerStyleSubtree(model, {
+      outline: true,
+      outlineThickness: 0.022,
+      outlineMaxThickness: 0.065,
+      rimBoost: 1.35,
+      specIntensity: 0.16,
+      specSize: 0.90,
+      halftoneBoost: 0.72,
+    });
+    registerStyleSubtree(this.headbandGroup, { outline: true, outlineThickness: 0.012, outlineMaxThickness: 0.032 });
+    registerStyleSubtree(this.fpvRig, { outline: true, outlineThickness: 0.016, outlineMaxThickness: 0.04 });
   }
 
   private setClip(name: 'idle' | 'walk', timeScale: number): void {
