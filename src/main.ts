@@ -30,6 +30,7 @@ import {
   START_WEIGHT_KG,
   getWeightTierLabel,
 } from './config';
+import { loadHighwayAssets } from './assets/loaders';
 import { PigAudio } from './audio/sfx';
 import { PigGameState } from './game';
 import { ROAD_HALF_PLAYABLE_X, canClearObstacle } from './sim/weightEngine';
@@ -43,6 +44,7 @@ import { TwilightSky } from './world/sky';
 import {
   LivestockTruck,
   acquireObstacle,
+  initVehicleAssets,
   releaseObstacle,
   setWeatherBeamOpacity,
   type VehicleObstacle,
@@ -146,16 +148,27 @@ const rimFill = new DirectionalLight(activeWeather.rimColor, activeWeather.rimIn
 rimFill.position.set(-10, 9, 18);
 scene.add(rimFill);
 
-const sky = new TwilightSky(scene, renderer, activeWeather);
-const road = new WetHighwayRoad(scene, quality, activeWeather.fogColor, activeWeather.fogDensity);
-const roadside = new HighwayRoadside(scene);
+async function boot(): Promise<void> {
+  const prevStartText = btnStart.textContent;
+  btnStart.textContent = 'LOADING…';
+  (btnStart as HTMLButtonElement).disabled = true;
+
+  const assets = await loadHighwayAssets(renderer);
+  initVehicleAssets(assets);
+
+  btnStart.textContent = prevStartText;
+  (btnStart as HTMLButtonElement).disabled = false;
+
+const sky = new TwilightSky(scene, renderer, activeWeather, assets.twilightHdri);
+const road = new WetHighwayRoad(scene, quality, activeWeather.fogColor, activeWeather.fogDensity, assets.asphalt);
+const roadside = new HighwayRoadside(scene, assets.concrete);
 const titleSign = new TitleHighwaySign(scene);
 const particles = new HighwayParticles(scene, quality.rainCount, quality.sprayMaxParticles);
 const heroTruck = new LivestockTruck();
 heroTruck.root.rotation.y = Math.PI;
 scene.add(heroTruck.root);
 
-const pig = new HeroPig();
+const pig = new HeroPig(assets.pig);
 scene.add(pig.root);
 camera.add(pig.fpvRig);
 
@@ -942,3 +955,9 @@ requestAnimationFrame(animate);
     game.triggerCrash();
   },
 };
+} // end boot()
+
+boot().catch((err) => {
+  console.error('HIGHWAY PIG boot failed:', err);
+  btnStart.textContent = 'LOAD ERROR';
+});

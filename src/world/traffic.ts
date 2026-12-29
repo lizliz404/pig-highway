@@ -1,20 +1,16 @@
 /**
- * Sculpted Beveled Vehicles with Zero-Leak Object Pooling (`src/world/traffic.ts`).
- * V2 Gritty Realism Overhaul:
- * - ZERO flat BoxGeometry bricks! ExtrudeGeometry beveled sedan, van, semi-truck & livestock cab silhouettes
- * - Grounded dark contact-shadow quads beneath every vehicle
- * - Hoisted shared geometries/materials + per-kind object pool (acquireObstacle / releaseObstacle) = 0 GPU leaks!
- * - True 3-tier jumpable obstacles:
- *     - `cones` (`topY: 0.72`, jumpable) -> Tier 1 `HOP` (140 kg)
- *     - `barrier` (`topY: 1.32`, jumpable) -> Tier 2 `HURDLE` (<= 105 kg)
- *     - `sedan` (`topY: 1.50`, jumpable) -> Tier 3 `VAULT` (<= 75 kg)
- * - Weather-aware headlight beams (hidden in sunny & gently faded in 1P snout cam!)
+ * Real CC0 GLB Vehicles + Zero-Leak Object Pooling (`src/world/traffic.ts`).
+ * - ZERO hand-coded BoxGeometry/ExtrudeGeometry cars, vans, pickups, or semi cabs!
+ * - Loads real sculpted CC0 GLBs (`sedan`, `suv`, `van`, `semi`, `pickup`, `cone`) from `tevy.dev`.
+ * - Adds glowing headlight Mie glare sprites, boosted taillight emissives, grounded contact shadows,
+ *   rotating wheel nodes, and Poly Haven PBR concrete Jersey barrier (`barrier`).
  */
 import {
   AdditiveBlending,
+  Box3,
   BoxGeometry,
   CanvasTexture,
-  ConeGeometry,
+  Color,
   CylinderGeometry,
   ExtrudeGeometry,
   Group,
@@ -22,30 +18,16 @@ import {
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  Object3D,
   PlaneGeometry,
   Shape,
   Sprite,
   SpriteMaterial,
+  Vector3,
 } from 'three';
-
-function createGlareSpriteTexture(): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0.0, 'rgba(255,248,232,1.0)');
-  grad.addColorStop(0.18, 'rgba(255,228,175,0.68)');
-  grad.addColorStop(0.45, 'rgba(255,198,125,0.18)');
-  grad.addColorStop(1.0, 'rgba(255,180,95,0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  const tex = new CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
-}
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { HighwayAssets, RoadPbrMaps } from '../assets/loaders';
 import {
-  createConcreteTexture,
   createContactShadowTexture,
   createHazardStripeTexture,
   createLivestockStencilTexture,
@@ -74,52 +56,36 @@ export interface VehicleObstacle {
   headlightZ: number;
   lightColor: [number, number, number];
   lightIntensity: number;
-  wheels: Mesh[];
+  wheels: Object3D[];
 }
 
-// Module-level shared textures, materials & sculpted geometries (allocated ONCE, zero runtime leaks!)
+function createGlareSpriteTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0.0, 'rgba(255,248,232,1.0)');
+  grad.addColorStop(0.18, 'rgba(255,228,175,0.72)');
+  grad.addColorStop(0.45, 'rgba(255,198,125,0.20)');
+  grad.addColorStop(1.0, 'rgba(255,180,95,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 const SHARED = (() => {
-  const wheelMat = new MeshStandardMaterial({ color: 0x15171b, roughness: 0.88, metalness: 0.06 });
-  const rimMat = new MeshStandardMaterial({ color: 0xb8c0c8, roughness: 0.24, metalness: 0.86 });
-  const wheelWellMat = new MeshStandardMaterial({ color: 0x0a0b0d, roughness: 0.96, metalness: 0.02 });
-  const glassMat = new MeshPhysicalMaterial({
-    color: 0x111a26,
-    roughness: 0.08,
-    metalness: 0.30,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-  });
-  const chromeMat = new MeshStandardMaterial({ color: 0xd0d7de, roughness: 0.16, metalness: 0.94 });
   const darkMetal = new MeshStandardMaterial({ color: 0x22262c, roughness: 0.56, metalness: 0.62 });
-  const headlightMat = new MeshStandardMaterial({
-    color: 0xfff5dc,
-    emissive: 0xffe8be,
-    emissiveIntensity: 2.35,
-    roughness: 0.1,
-  });
-  const warmHeadlightMat = new MeshStandardMaterial({
-    color: 0xffe0a4,
-    emissive: 0xffbe62,
-    emissiveIntensity: 2.15,
-    roughness: 0.1,
-  });
-  const taillightMat = new MeshStandardMaterial({
-    color: 0xff3b2f,
-    emissive: 0xff281a,
-    emissiveIntensity: 2.4,
-    roughness: 0.15,
-  });
-  const amberMat = new MeshStandardMaterial({
-    color: 0xffa620,
-    emissive: 0xff9100,
-    emissiveIntensity: 2.05,
-    roughness: 0.15,
-  });
+  const headlightMat = new MeshStandardMaterial({ color: 0xfff5dc, emissive: 0xffe8be, emissiveIntensity: 2.5, roughness: 0.1 });
+  const taillightMat = new MeshStandardMaterial({ color: 0xff3b2f, emissive: 0xff281a, emissiveIntensity: 2.6, roughness: 0.15 });
+  const amberMat = new MeshStandardMaterial({ color: 0xffa620, emissive: 0xff9100, emissiveIntensity: 2.2, roughness: 0.15 });
   const beamMat = new SpriteMaterial({
     map: createGlareSpriteTexture(),
     color: 0xffe4b8,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.62,
     blending: AdditiveBlending,
     depthWrite: false,
   });
@@ -133,85 +99,19 @@ const SHARED = (() => {
   });
 
   const hazardMat = new MeshStandardMaterial({ map: createHazardStripeTexture(), roughness: 0.52 });
-  const slideTex = createSlideBannerTexture(); // cached ONCE (fixes duplicate texture leak!)
+  const slideTex = createSlideBannerTexture();
   const slideBannerMat = new MeshStandardMaterial({
     map: slideTex,
     emissiveMap: slideTex,
     emissive: 0xffbe33,
-    emissiveIntensity: 1.45,
+    emissiveIntensity: 1.5,
     roughness: 0.35,
   });
   const woodMat = new MeshStandardMaterial({ map: createWoodSlatTexture(), roughness: 0.84 });
   const stencilMat = new MeshStandardMaterial({ map: createLivestockStencilTexture(), roughness: 0.72 });
-  const concreteMat = new MeshStandardMaterial({ map: createConcreteTexture(), color: 0x868a90, roughness: 0.9 });
   const heroPlateMat = new MeshStandardMaterial({ map: createPlateTexture('OINK 140'), roughness: 0.45 });
-  const npcPlateMats = [
-    new MeshStandardMaterial({ map: createPlateTexture('HWY 95'), roughness: 0.45 }),
-    new MeshStandardMaterial({ map: createPlateTexture('FAST 88', '#e5e8ee'), roughness: 0.45 }),
-    new MeshStandardMaterial({ map: createPlateTexture('DUSK 24', '#ece4cf'), roughness: 0.45 }),
-  ];
-  const coneMat = new MeshStandardMaterial({ color: 0xe6511c, roughness: 0.46, emissive: 0x441200, emissiveIntensity: 0.22 });
-  const coneStripeMat = new MeshStandardMaterial({ color: 0xeaecef, emissive: 0xd0d4d8, emissiveIntensity: 0.30, roughness: 0.34 });
+  const concreteMat = new MeshStandardMaterial({ color: 0x8e9298, roughness: 0.9 });
 
-  // Metallic sculpted vehicle paint pools
-  const sedanPaints = [0x213d59, 0x69222b, 0x262b33, 0x9aa2ab, 0x1e3f38, 0x5c4228].map(
-    (c) => new MeshPhysicalMaterial({ color: c, roughness: 0.26, metalness: 0.48, clearcoat: 0.86, clearcoatRoughness: 0.14 }),
-  );
-  const vanPaints = [0xc2c8ce, 0x26384b, 0x4a5258, 0x8e969e].map(
-    (c) => new MeshPhysicalMaterial({ color: c, roughness: 0.34, metalness: 0.22, clearcoat: 0.58 }),
-  );
-  const semiPaints = [0x263f52, 0x353b44, 0x47342e].map(
-    (c) => new MeshPhysicalMaterial({ color: c, roughness: 0.38, metalness: 0.36, clearcoat: 0.52 }),
-  );
-  const cabPaint = new MeshPhysicalMaterial({
-    color: 0x852929,
-    roughness: 0.32,
-    metalness: 0.32,
-    clearcoat: 0.72,
-  });
-
-  // --- Sculpted ExtrudeGeometry Profiles (beveled curved automotive bodies!) ---
-  const sedanShape = new Shape();
-  sedanShape.moveTo(-2.12, 0.28);
-  sedanShape.lineTo(2.14, 0.28);
-  sedanShape.quadraticCurveTo(2.22, 0.54, 2.08, 0.72);  // sculpted front bumper + nose
-  sedanShape.lineTo(1.12, 0.86);                        // sloped aerodynamic hood
-  sedanShape.lineTo(0.58, 1.38);                        // raked windshield
-  sedanShape.quadraticCurveTo(0.10, 1.46, -0.78, 1.42); // curved roofline
-  sedanShape.lineTo(-1.46, 0.92);                       // sloped rear glass
-  sedanShape.lineTo(-2.06, 0.84);                       // trunk deck
-  sedanShape.quadraticCurveTo(-2.22, 0.62, -2.12, 0.28);// rear bumper
-  const sedanBodyGeo = new ExtrudeGeometry(sedanShape, {
-    depth: 1.66,
-    bevelEnabled: true,
-    bevelThickness: 0.14,
-    bevelSize: 0.08,
-    bevelSegments: 3,
-  });
-  sedanBodyGeo.translate(0, 0, -0.83);
-  sedanBodyGeo.rotateY(-Math.PI / 2); // face +Z!
-
-  const vanShape = new Shape();
-  vanShape.moveTo(-2.65, 0.34);
-  vanShape.lineTo(2.58, 0.34);
-  vanShape.quadraticCurveTo(2.74, 0.62, 2.66, 0.96);    // front bumper
-  vanShape.lineTo(2.12, 1.18);                        // short sloped van hood
-  vanShape.lineTo(1.68, 2.18);                        // raked windshield
-  vanShape.quadraticCurveTo(1.42, 2.38, 1.0, 2.38);   // rounded roof brow
-  vanShape.lineTo(-2.52, 2.38);
-  vanShape.quadraticCurveTo(-2.72, 2.34, -2.72, 2.10);
-  vanShape.lineTo(-2.65, 0.34);
-  const vanBodyGeo = new ExtrudeGeometry(vanShape, {
-    depth: 1.98,
-    bevelEnabled: true,
-    bevelThickness: 0.12,
-    bevelSize: 0.07,
-    bevelSegments: 2,
-  });
-  vanBodyGeo.translate(0, 0, -0.99);
-  vanBodyGeo.rotateY(-Math.PI / 2);
-
-  // Sculpted beveled Jersey barrier roadblock for Tier 2 HURDLE (`topY: 1.32m`)!
   const hurdleShape = new Shape();
   hurdleShape.moveTo(-0.34, 0);
   hurdleShape.lineTo(0.34, 0);
@@ -226,51 +126,51 @@ const SHARED = (() => {
   hurdleGeo.translate(0, 0, -1.175);
   hurdleGeo.rotateY(Math.PI / 2);
 
-  // Sculpted Livestock Truck cab profile
-  const cabShape = new Shape();
-  cabShape.moveTo(-1.1, 0.65);
-  cabShape.lineTo(2.45, 0.65);
-  cabShape.lineTo(2.58, 1.18);
-  cabShape.lineTo(1.75, 1.48);
-  cabShape.lineTo(1.25, 2.38);
-  cabShape.quadraticCurveTo(0.95, 2.58, 0.45, 2.58);
-  cabShape.lineTo(-1.02, 2.58);
-  cabShape.closePath();
-  const cabGeo = new ExtrudeGeometry(cabShape, { depth: 2.16, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.06, bevelSegments: 2 });
-  cabGeo.translate(0, 0, -1.08);
-  cabGeo.rotateY(Math.PI / 2); // cab nose points -Z inside LivestockTruck!
-
-  // Shared primitive pool geometries
   const shadowGeo = new PlaneGeometry(1, 1);
   shadowGeo.rotateX(-Math.PI / 2);
-  const wheelGeo = new CylinderGeometry(1, 1, 1, 16);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const hubGeo = new CylinderGeometry(0.56, 0.56, 1.06, 10);
-  hubGeo.rotateZ(Math.PI / 2);
-  const wellGeo = new CylinderGeometry(1.16, 1.16, 1.02, 14, 1, false, 0, Math.PI);
-  wellGeo.rotateZ(Math.PI / 2);
   const unitBox = new BoxGeometry(1, 1, 1);
   const unitPlane = new PlaneGeometry(1, 1);
   const unitCyl = new CylinderGeometry(1, 1, 1, 10);
-  const coneGeo = new ConeGeometry(0.16, 0.68, 12);
-  const coneStripeGeo = new CylinderGeometry(0.088, 0.115, 0.14, 12);
-  const beamGeo = new ConeGeometry(1, 1, 14, 1, true);
-  beamGeo.rotateX(-Math.PI / 2);
 
   return {
-    wheelMat, rimMat, wheelWellMat, glassMat, chromeMat, darkMetal,
-    headlightMat, warmHeadlightMat, taillightMat, amberMat, beamMat, shadowMat,
-    hazardMat, slideBannerMat, woodMat, stencilMat, concreteMat,
-    heroPlateMat, npcPlateMats, coneMat, coneStripeMat,
-    sedanPaints, vanPaints, semiPaints, cabPaint,
-    sedanBodyGeo, vanBodyGeo, hurdleGeo, cabGeo,
-    shadowGeo, wheelGeo, hubGeo, wellGeo, unitBox, unitPlane, unitCyl, coneGeo, coneStripeGeo, beamGeo,
+    darkMetal, headlightMat, taillightMat, amberMat, beamMat, shadowMat,
+    hazardMat, slideBannerMat, woodMat, stencilMat, heroPlateMat, concreteMat,
+    hurdleGeo, shadowGeo, unitBox, unitPlane, unitCyl,
   };
 })();
 
+const CAR_TINTS = [0x243b55, 0x6b2029, 0x262a31, 0xa2aab2, 0x1d3f36, 0x5c4632];
+const VAN_TINTS = [0xd4d8dc, 0x2a3b4e, 0x525a62, 0xa2a9b0];
+
+interface LoadedVehicleTemplates {
+  sedan: GLTF;
+  suv: GLTF;
+  van: GLTF;
+  semi: GLTF;
+  pickup: GLTF;
+  cone: GLTF;
+}
+
+let TEMPLATES: LoadedVehicleTemplates | null = null;
+
+export function initVehicleAssets(assets: HighwayAssets): void {
+  TEMPLATES = {
+    sedan: assets.sedan,
+    suv: assets.suv,
+    van: assets.van,
+    semi: assets.semi,
+    pickup: assets.pickup,
+    cone: assets.cone,
+  };
+  const c: RoadPbrMaps = assets.concrete;
+  SHARED.concreteMat.map = c.diff;
+  SHARED.concreteMat.normalMap = c.nor;
+  SHARED.concreteMat.roughnessMap = c.rough;
+  SHARED.concreteMat.needsUpdate = true;
+}
+
 export function setWeatherBeamOpacity(opacity: number): void {
-  // Scale radial lens glare sprite intensity softly per weather (0 in bright sunny noon!)
-  const scaled = Math.min(0.88, opacity * 10.5);
+  const scaled = Math.min(0.62, opacity * 6.2);
   SHARED.beamMat.opacity = scaled;
   SHARED.beamMat.visible = scaled > 0.01;
 }
@@ -282,259 +182,316 @@ function addContactShadow(parent: Group, width: number, length: number): void {
   parent.add(s);
 }
 
-function addWheel(parent: Group, wheels: Mesh[], x: number, y: number, z: number, radius: number, width: number, withWell = false): void {
-  if (withWell) {
-    const well = new Mesh(SHARED.wellGeo, SHARED.wheelWellMat);
-    well.position.set(x * 0.94, y + 0.02, z);
-    well.scale.set(width * 1.1, radius * 1.05, radius * 1.05);
-    parent.add(well);
-  }
-  const w = new Mesh(SHARED.wheelGeo, SHARED.wheelMat);
-  w.position.set(x, y, z);
-  w.scale.set(width, radius, radius);
-  const hub = new Mesh(SHARED.hubGeo, SHARED.rimMat);
-  w.add(hub);
-  parent.add(w);
-  wheels.push(w);
-}
-
-function addBox(parent: Group, mat: MeshStandardMaterial | MeshPhysicalMaterial, x: number, y: number, z: number, sx: number, sy: number, sz: number): Mesh {
-  const m = new Mesh(SHARED.unitBox, mat);
-  m.position.set(x, y, z);
-  m.scale.set(sx, sy, sz);
-  parent.add(m);
-  return m;
-}
-
-function addHeadlightBeam(parent: Group, x: number, y: number, z: number, _length: number, radius: number): void {
-  // Soft radial Mie-scattered lens glare sprite (NO hard paper-triangle cones!)
+function addHeadlightGlare(parent: Group, x: number, y: number, z: number, radius: number): void {
   const sprite = new Sprite(SHARED.beamMat);
   sprite.position.set(x, y, z + 0.14);
-  const s = radius * 2.15;
-  sprite.scale.set(s * 1.35, s * 0.85, 1);
+  const s = radius * 1.38;
+  sprite.scale.set(s * 1.25, s * 0.78, 1);
   parent.add(sprite);
 }
 
-/** Hero Livestock Transport Truck (sculpted cab + open slatted wooden trailer + hinged tailgate!) */
+/** Ground a cloned GLB so its bottom rests cleanly on y=0 and return its size + wheel nodes. */
+function cloneAndPrepVehicle(
+  gltf: GLTF,
+  paintTint: number | null,
+  emissiveBoost = true,
+): { root: Group; size: Vector3; wheels: Object3D[]; tailgate: Object3D | null } {
+  const wrapper = new Group();
+  const clone = gltf.scene.clone(true);
+  const wheels: Object3D[] = [];
+  let tailgate: Object3D | null = null;
+
+  const paintColor = paintTint !== null ? new Color(paintTint) : null;
+
+  clone.traverse((obj) => {
+    const name = obj.name.toLowerCase();
+    if (name.includes('wheel') && !name.includes('mesh') && !name.includes('steering')) {
+      wheels.push(obj);
+    }
+    if (name === 'tailgate') tailgate = obj;
+
+    if ((obj as Mesh).isMesh) {
+      const m = obj as Mesh;
+      m.castShadow = true;
+      m.receiveShadow = true;
+
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      const nextMats = mats.map((raw) => {
+        const mat = raw.clone() as MeshStandardMaterial | MeshPhysicalMaterial;
+        const mn = (mat.name || '').toLowerCase();
+
+        // Repaint clearcoat vehicle body paint cleanly when tint requested
+        if (paintColor && mn.includes('paint')) {
+          mat.color.copy(paintColor);
+          mat.roughness = 0.34;
+          mat.metalness = Math.max(mat.metalness, 0.30);
+          if ('clearcoat' in mat) {
+            (mat as MeshPhysicalMaterial).clearcoat = 0.65;
+            (mat as MeshPhysicalMaterial).clearcoatRoughness = 0.14;
+          }
+        }
+
+        // Enhance glass realism in wet twilight/storm HDRI
+        if (mn.includes('glass') && !mn.includes('mirror')) {
+          mat.roughness = 0.08;
+          mat.metalness = 0.22;
+        }
+
+        // Boost emissive lamps so bloom & wet road reflections catch them!
+        if (emissiveBoost) {
+          if (mn.includes('light_front') || mn === 'lamp') {
+            mat.emissive = new Color(0xffe8b8);
+            mat.emissiveIntensity = 3.2;
+          } else if (mn.includes('lamp_red') || mn.includes('light_rear') || mn === 'red') {
+            mat.emissive = new Color(0xff2818);
+            mat.emissiveIntensity = 2.8;
+          } else if (mn.includes('amber') || mn.includes('beacon')) {
+            mat.emissive = new Color(0xff9b18);
+            mat.emissiveIntensity = 2.6;
+          }
+        }
+        return mat;
+      });
+      m.material = Array.isArray(m.material) ? nextMats : nextMats[0];
+    }
+  });
+
+  // Ground cleanly onto y = 0 and center X/Z
+  const box = new Box3().setFromObject(clone);
+  const center = new Vector3();
+  const size = new Vector3();
+  box.getCenter(center);
+  box.getSize(size);
+  clone.position.set(-center.x, -box.min.y, -center.z);
+
+  wrapper.add(clone);
+  return { root: wrapper, size, wheels, tailgate };
+}
+
+/**
+ * Hero Livestock Transport Truck — built on the real CC0 `pickup.glb` crew-cab + bed + real `tailgate` node!
+ * Adds weathered wooden livestock slats, iron corner posts, `OINK EXPRESS` stencil & `OINK 140` plate.
+ */
 export class LivestockTruck {
   readonly root = new Group();
   readonly bodyGroup = new Group();
   readonly tailgatePivot = new Group();
-  readonly wheels: Mesh[] = [];
+  readonly wheels: Object3D[] = [];
   readonly latchSparkAnchor = new Group();
+  private realTailgate: Object3D | null = null;
+  private realTailgateBaseRotX = 0;
 
   constructor() {
     this.root.add(this.bodyGroup);
-    addContactShadow(this.root, 3.6, 10.6);
+    addContactShadow(this.root, 3.0, 6.2);
 
-    addBox(this.bodyGroup, SHARED.darkMetal, 0, 0.72, -1.6, 2.45, 0.34, 8.6);
-    addBox(this.bodyGroup, SHARED.woodMat, 0, 0.92, 0, 2.55, 0.14, 5.4);
+    if (TEMPLATES) {
+      const { root, wheels, tailgate } = cloneAndPrepVehicle(TEMPLATES.pickup, 0x5d2020, true);
+      // Orient pickup front toward -Z inside LivestockTruck (matches Title chase cam behind +Z tailgate!)
+      root.rotation.y = Math.PI;
+      this.bodyGroup.add(root);
+      this.wheels.push(...wheels);
+      this.realTailgate = tailgate;
+      if (tailgate) this.realTailgateBaseRotX = tailgate.rotation.x;
+      // Add subtle soft red taillight glare sprites instead of chunky box pegs
+      for (const side of [-1, 1]) {
+        const gl = new Sprite(new SpriteMaterial({
+          map: SHARED.beamMat.map,
+          color: 0xff2c1a,
+          transparent: true,
+          opacity: 0.72,
+          blending: AdditiveBlending,
+          depthWrite: false,
+        }));
+        gl.position.set(side * 0.96, 1.00, 2.66);
+        gl.scale.set(0.65, 0.55, 1);
+        this.bodyGroup.add(gl);
+      }
+    }
+
+    // Wooden slatted livestock cage mounted cleanly onto the pickup truck bed (z from 0.45 to 2.55)
+    const addBar = (mat: MeshStandardMaterial, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+      const m = new Mesh(SHARED.unitBox, mat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      this.bodyGroup.add(m);
+    };
 
     for (const side of [-1, 1]) {
-      const sx = side * 1.24;
-      for (const pz of [-2.6, -0.85, 0.9, 2.6]) {
-        addBox(this.bodyGroup, SHARED.darkMetal, sx, 2.0, pz, 0.11, 2.1, 0.11);
+      const sx = side * 0.98;
+      for (const pz of [0.55, 1.52, 2.48]) {
+        addBar(SHARED.darkMetal, sx, 1.62, pz, 0.07, 1.18, 0.07);
       }
-      for (let i = 0; i < 4; i++) {
-        addBox(this.bodyGroup, SHARED.woodMat, sx, 1.25 + i * 0.44, 0, 0.08, 0.28, 5.35);
+      for (let i = 0; i < 3; i++) {
+        addBar(SHARED.woodMat, sx, 1.24 + i * 0.34, 1.52, 0.055, 0.22, 2.02);
       }
       const banner = new Mesh(SHARED.unitPlane, SHARED.stencilMat);
-      banner.position.set(sx + side * 0.05, 1.92, 0);
-      banner.scale.set(3.8, 0.72, 1);
-      banner.rotation.y = side * Math.PI / 2;
+      banner.position.set(sx + side * 0.04, 1.58, 1.52);
+      banner.scale.set(1.9, 0.38, 1);
+      banner.rotation.y = side * (Math.PI / 2);
       this.bodyGroup.add(banner);
-      for (const mz of [-2.0, 0, 2.1]) {
-        addBox(this.bodyGroup, SHARED.amberMat, sx + side * 0.05, 0.95, mz, 0.06, 0.1, 0.18);
-      }
     }
+    // Front bulkhead behind cab
+    addBar(SHARED.woodMat, 0, 1.62, 0.52, 1.98, 1.16, 0.08);
 
-    addBox(this.bodyGroup, SHARED.woodMat, 0, 1.98, -2.65, 2.5, 2.05, 0.12);
-    for (const rz of [-2.5, -1.2, 0.1, 1.4, 2.55]) {
-      addBox(this.bodyGroup, SHARED.darkMetal, 0, 3.04, rz, 2.56, 0.09, 0.1);
-    }
-
-    addBox(this.bodyGroup, SHARED.hazardMat, 0, 0.78, 2.68, 2.58, 0.24, 0.18);
+    // Rear bumper hazard bar + `OINK 140` farm plate
+    addBar(SHARED.hazardMat, 0, 0.52, 2.66, 2.08, 0.16, 0.10);
     const plate = new Mesh(SHARED.unitPlane, SHARED.heroPlateMat);
-    plate.position.set(0, 0.78, 2.78);
-    plate.scale.set(0.56, 0.18, 1);
+    plate.position.set(0, 0.52, 2.72);
+    plate.scale.set(0.46, 0.15, 1);
     this.bodyGroup.add(plate);
 
-    for (const side of [-1, 1]) {
-      addBox(this.bodyGroup, SHARED.taillightMat, side * 0.98, 0.98, 2.74, 0.42, 0.18, 0.08);
-      addBox(this.bodyGroup, SHARED.amberMat, side * 1.15, 3.02, 2.66, 0.16, 0.14, 0.08);
-    }
-    for (const cx of [-0.36, 0, 0.36]) {
-      addBox(this.bodyGroup, SHARED.taillightMat, cx, 3.05, 2.66, 0.12, 0.08, 0.06);
-    }
-
-    this.tailgatePivot.position.set(0, 0.94, 2.66);
+    // Rear slatted wooden tailgate gate (swings downward with sparks on bump!)
+    this.tailgatePivot.position.set(0, 0.98, 2.52);
     this.bodyGroup.add(this.tailgatePivot);
     for (let i = 0; i < 3; i++) {
-      addBox(this.tailgatePivot, SHARED.woodMat, 0, 0.22 + i * 0.34, 0, 2.38, 0.24, 0.09);
+      const slat = new Mesh(SHARED.unitBox, SHARED.woodMat);
+      slat.position.set(0, 0.24 + i * 0.34, 0);
+      slat.scale.set(1.92, 0.22, 0.07);
+      this.tailgatePivot.add(slat);
     }
-    for (const sx of [-1.1, 0, 1.1]) {
-      addBox(this.tailgatePivot, SHARED.darkMetal, sx, 0.54, 0, 0.09, 1.08, 0.12);
+    for (const sx of [-0.90, 0.90]) {
+      const st = new Mesh(SHARED.unitBox, SHARED.darkMetal);
+      st.position.set(sx, 0.56, 0);
+      st.scale.set(0.07, 1.12, 0.09);
+      this.tailgatePivot.add(st);
     }
-    addBox(this.tailgatePivot, SHARED.hazardMat, 0, 0.90, 0.01, 2.36, 0.11, 0.13);
 
-    this.latchSparkAnchor.position.set(1.18, 1.98, 2.66);
+    this.latchSparkAnchor.position.set(0.96, 1.85, 2.54);
     this.bodyGroup.add(this.latchSparkAnchor);
-
-    // Sculpted beveled cab
-    const cab = new Mesh(SHARED.cabGeo, SHARED.cabPaint);
-    cab.position.set(0, 0, -3.9);
-    this.bodyGroup.add(cab);
-    const wind = addBox(this.bodyGroup, SHARED.glassMat, 0, 1.92, -5.22, 1.98, 0.68, 0.12);
-    wind.rotation.x = 0.42;
-    addBox(this.bodyGroup, SHARED.chromeMat, 0, 1.10, -6.48, 1.4, 0.42, 0.08);
-    for (const side of [-1, 1]) {
-      addBox(this.bodyGroup, SHARED.chromeMat, side * 1.32, 2.02, -4.45, 0.12, 0.44, 0.16);
-      addWheel(this.bodyGroup, this.wheels, side * 1.16, 0.52, 1.72, 0.52, 0.34);
-      addWheel(this.bodyGroup, this.wheels, side * 1.16, 0.52, 0.58, 0.52, 0.34);
-      addWheel(this.bodyGroup, this.wheels, side * 1.16, 0.52, -4.95, 0.52, 0.34);
-    }
   }
 
   update(dt: number, wheelSpeed: number, time: number, tailgateAngle: number, bumpOffset: number): void {
-    this.bodyGroup.position.y = bumpOffset + Math.sin(time * 8.4) * 0.025;
-    this.bodyGroup.rotation.z = Math.sin(time * 5.6) * 0.009;
+    this.bodyGroup.position.y = bumpOffset + Math.sin(time * 8.4) * 0.022;
+    this.bodyGroup.rotation.z = Math.sin(time * 5.6) * 0.008;
     this.tailgatePivot.rotation.x = tailgateAngle;
-    const rot = (wheelSpeed / 0.52) * dt;
+    if (this.realTailgate) {
+      this.realTailgate.rotation.x = this.realTailgateBaseRotX + tailgateAngle * 0.85;
+    }
+    const rot = (wheelSpeed / 0.42) * dt;
     for (const w of this.wheels) w.rotation.x -= rot;
   }
 }
 
-// Per-kind GPU object pool (zero allocations after warmup!)
 const POOL = new Map<ObstacleKind, VehicleObstacle[]>();
 
 function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
   const g = new Group();
-  const wheels: Mesh[] = [];
+  const wheels: Object3D[] = [];
+
+  if (!TEMPLATES) {
+    throw new Error('Vehicle GLB templates not initialized. Call initVehicleAssets() before spawning.');
+  }
 
   if (kind === 'sedan') {
-    const paint = SHARED.sedanPaints[Math.abs(seed) % SHARED.sedanPaints.length];
-    const body = new Mesh(SHARED.sedanBodyGeo, paint);
-    body.castShadow = true;
-    g.add(body);
-    addContactShadow(g, 2.85, 5.25);
+    const useSuv = Math.abs(seed) % 3 === 1;
+    const tint = CAR_TINTS[Math.abs(seed) % CAR_TINTS.length];
+    const { root, size, wheels: wNodes } = cloneAndPrepVehicle(useSuv ? TEMPLATES.suv : TEMPLATES.sedan, tint, true);
+    wheels.push(...wNodes);
+    g.add(root);
+    addContactShadow(g, size.x * 1.32, size.z * 1.14);
 
-    // Raked dark glass windshield + side window strips
-    const wind = addBox(g, SHARED.glassMat, 0, 1.12, 0.86, 1.56, 0.62, 0.08);
-    wind.rotation.x = -0.68;
-    const sideGlass = addBox(g, SHARED.glassMat, 0, 1.15, -0.18, 1.88, 0.36, 1.62);
-    sideGlass.position.y = 1.15;
-
-    // Chrome grille slats + recessed headlight housings + NPC plate
-    addBox(g, SHARED.darkMetal, 0, 0.52, 2.18, 1.08, 0.24, 0.08);
-    addBox(g, SHARED.chromeMat, 0, 0.58, 2.21, 1.04, 0.035, 0.05);
-    addBox(g, SHARED.chromeMat, 0, 0.50, 2.21, 1.04, 0.035, 0.05);
-    const plate = new Mesh(SHARED.unitPlane, SHARED.npcPlateMats[Math.abs(seed) % SHARED.npcPlateMats.length]);
-    plate.position.set(0, 0.36, 2.24);
-    plate.scale.set(0.42, 0.14, 1);
-    g.add(plate);
-
+    const hz = size.z * 0.5;
+    const hy = useSuv ? 0.86 : 0.68;
     for (const side of [-1, 1]) {
-      addBox(g, SHARED.headlightMat, side * 0.68, 0.64, 2.21, 0.36, 0.13, 0.07);
-      addHeadlightBeam(g, side * 0.68, 0.60, 2.24, 5.8, 1.05);
-      addBox(g, SHARED.taillightMat, side * 0.66, 0.68, -2.20, 0.34, 0.12, 0.06);
-      addBox(g, paint, side * 1.0, 0.90, 0.58, 0.18, 0.10, 0.12); // side mirrors
-      addWheel(g, wheels, side * 0.92, 0.34, 1.32, 0.34, 0.24, true);
-      addWheel(g, wheels, side * 0.92, 0.34, -1.32, 0.34, 0.24, true);
+      const lx = side * size.x * 0.34;
+      addHeadlightGlare(g, lx, hy, hz - 0.06, 1.25);
     }
 
-    // JUMPABLE at Tier 3 `VAULT` (<= 75 kg, peakY > 2.35 m)!
     return {
       kind, mesh: g, lane: 0, x: 0, z: 0,
       ownSpeed: 18 + (seed % 5) * 1.3,
-      halfW: 1.0, halfLen: 2.25, topY: 1.48, clearanceY: 0, jumpable: true,
+      halfW: size.x * 0.49,
+      halfLen: size.z * 0.49,
+      topY: size.y,
+      clearanceY: 0,
+      jumpable: !useSuv, // sedan jumpable at Tier 3 VAULT!
       nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: 2.24, lightColor: [1.0, 0.94, 0.80], lightIntensity: 18, wheels,
+      headlightZ: hz, lightColor: [1.0, 0.94, 0.82], lightIntensity: 20, wheels,
     };
   }
 
   if (kind === 'van') {
-    const paint = SHARED.vanPaints[Math.abs(seed) % SHARED.vanPaints.length];
-    const body = new Mesh(SHARED.vanBodyGeo, paint);
-    body.castShadow = true;
-    g.add(body);
-    addContactShadow(g, 3.1, 6.2);
+    const tint = VAN_TINTS[Math.abs(seed) % VAN_TINTS.length];
+    const { root, size, wheels: wNodes } = cloneAndPrepVehicle(TEMPLATES.van, tint, true);
+    wheels.push(...wNodes);
+    g.add(root);
+    addContactShadow(g, size.x * 1.32, size.z * 1.12);
 
-    const wind = addBox(g, SHARED.glassMat, 0, 1.68, 1.94, 1.88, 0.88, 0.08);
-    wind.rotation.x = -0.40;
-    addBox(g, SHARED.darkMetal, 0, 0.72, 2.74, 1.24, 0.36, 0.08);
-    addBox(g, SHARED.chromeMat, 0, 0.76, 2.78, 1.18, 0.04, 0.05);
-    const plate = new Mesh(SHARED.unitPlane, SHARED.npcPlateMats[Math.abs(seed + 1) % SHARED.npcPlateMats.length]);
-    plate.position.set(0, 0.44, 2.76);
-    plate.scale.set(0.46, 0.15, 1);
-    g.add(plate);
-
+    const hz = size.z * 0.5;
     for (const side of [-1, 1]) {
-      addBox(g, SHARED.warmHeadlightMat, side * 0.76, 0.84, 2.72, 0.38, 0.16, 0.08);
-      addHeadlightBeam(g, side * 0.76, 0.78, 2.78, 6.8, 1.25);
-      addBox(g, SHARED.amberMat, side * 0.82, 2.46, 1.48, 0.14, 0.09, 0.09);
-      addWheel(g, wheels, side * 1.04, 0.40, 1.82, 0.40, 0.28, true);
-      addWheel(g, wheels, side * 1.04, 0.40, -1.78, 0.40, 0.28, true);
+      const lx = side * size.x * 0.36;
+      addHeadlightGlare(g, lx, 0.92, hz - 0.06, 1.35);
     }
 
     return {
       kind, mesh: g, lane: 0, x: 0, z: 0,
       ownSpeed: 15.5 + (seed % 4) * 1.1,
-      halfW: 1.12, halfLen: 2.85, topY: 2.45, clearanceY: 0, jumpable: false,
+      halfW: size.x * 0.48,
+      halfLen: size.z * 0.48,
+      topY: size.y,
+      clearanceY: 0,
+      jumpable: false,
       nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: 2.76, lightColor: [1.0, 0.84, 0.56], lightIntensity: 22, wheels,
+      headlightZ: hz, lightColor: [1.0, 0.86, 0.62], lightIntensity: 24, wheels,
     };
   }
 
   if (kind === 'semi') {
-    const bodyMat = SHARED.semiPaints[Math.abs(seed) % SHARED.semiPaints.length];
-    addContactShadow(g, 3.8, 7.6);
-    addBox(g, bodyMat, 0, 2.38, 0, 2.58, 2.38, 6.2).castShadow = true;
+    // Real CC0 long-nose sleeper tractor + trailer (`semi.glb`)!
+    // Slightly scale length down (0.58x) so it fits crisp motorway arcade pacing while staying HUGE & imposing!
+    const { root, size, wheels: wNodes } = cloneAndPrepVehicle(TEMPLATES.semi, null, true);
+    root.scale.set(0.92, 0.94, 0.58);
+    // Raise chassis cleanly slightly so belly-slide tunnel reads unmistakably
+    root.position.y = 0.0;
+    wheels.push(...wNodes);
+    g.add(root);
 
-    for (const rx of [-0.96, -0.48, 0, 0.48, 0.96]) {
-      addBox(g, SHARED.chromeMat, rx, 2.58, 3.11, 0.07, 1.55, 0.06);
-    }
-    addBox(g, SHARED.darkMetal, 0, 3.42, 3.11, 2.44, 0.22, 0.08);
-    addBox(g, SHARED.glassMat, 0, 2.02, 3.12, 2.26, 0.42, 0.08);
-    for (const mx of [-0.45, 0, 0.45]) {
-      addBox(g, SHARED.amberMat, mx, 3.44, 3.15, 0.14, 0.09, 0.07);
-    }
+    const effW = size.x * 0.92;
+    const effH = size.y * 0.94;
+    const effL = size.z * 0.58;
+    const hz = effL * 0.5;
+    addContactShadow(g, effW * 1.18, effL * 1.05);
 
     for (const side of [-1, 1]) {
-      addBox(g, SHARED.darkMetal, side * 1.18, 1.06, 0, 0.18, 0.32, 6.2);
-      addBox(g, SHARED.amberMat, side * 1.16, 1.16, 0, 0.08, 0.1, 6.1);
-      addWheel(g, wheels, side * 1.18, 0.50, 2.15, 0.50, 0.28);
-      addWheel(g, wheels, side * 1.18, 0.50, -2.15, 0.50, 0.28);
-      addBox(g, SHARED.warmHeadlightMat, side * 0.96, 1.48, 3.12, 0.36, 0.18, 0.1);
-      addHeadlightBeam(g, side * 0.96, 1.42, 3.16, 8.2, 1.45);
-      const stack = new Mesh(SHARED.unitCyl, SHARED.chromeMat);
-      stack.scale.set(0.075, 1.9, 0.075);
-      stack.position.set(side * 1.32, 2.95, 2.85);
-      g.add(stack);
-      addBox(g, SHARED.amberMat, side * 0.88, 3.62, 3.04, 0.18, 0.12, 0.14);
+      const lx = side * 0.96;
+      addHeadlightGlare(g, lx, 1.25, hz - 0.10, 1.65);
     }
 
+    // Iconic readable `↓ SLIDE ↓` clearance strip cleanly mounted across the semi's front bumper (keeps windshield visible!)
     const banner = new Mesh(SHARED.unitPlane, SHARED.slideBannerMat);
-    banner.scale.set(2.1, 0.42, 1);
-    banner.position.set(0, 1.42, 3.13);
+    banner.scale.set(1.88, 0.34, 1);
+    banner.position.set(0, 0.78, hz + 0.06);
     g.add(banner);
-    addBox(g, SHARED.hazardMat, 0, 1.20, 3.12, 2.56, 0.14, 0.12);
+    const haz = new Mesh(SHARED.unitBox, SHARED.hazardMat);
+    haz.scale.set(2.38, 0.12, 0.08);
+    haz.position.set(0, 0.54, hz + 0.04);
+    g.add(haz);
 
     return {
       kind, mesh: g, lane: 0, x: 0, z: 0,
       ownSpeed: 13.5 + (seed % 3) * 1.2,
-      halfW: 1.28, halfLen: 3.12, topY: 3.6, clearanceY: 1.18, jumpable: false,
+      halfW: Math.min(1.32, effW * 0.44),
+      halfLen: Math.min(5.8, effL * 0.48),
+      topY: effH,
+      clearanceY: 1.18,
+      jumpable: false,
       nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: 3.12, lightColor: [1.0, 0.78, 0.42], lightIntensity: 32, wheels,
+      headlightZ: hz, lightColor: [1.0, 0.80, 0.48], lightIntensity: 34, wheels,
     };
   }
 
   if (kind === 'barrier') {
-    // Tier 2 HURDLE obstacle (`topY: 1.32m`, jumpable! Cleared cleanly at <= 105 kg!)
+    // Tier 2 HURDLE obstacle (`topY: 1.32m`, Poly Haven PBR concrete Jersey barrier!)
     addContactShadow(g, 2.9, 1.3);
     const slab = new Mesh(SHARED.hurdleGeo, SHARED.concreteMat);
     slab.castShadow = true;
+    slab.receiveShadow = true;
     g.add(slab);
-    addBox(g, SHARED.hazardMat, 0, 1.18, 0, 2.42, 0.24, 0.14);
+    const haz = new Mesh(SHARED.unitBox, SHARED.hazardMat);
+    haz.position.set(0, 1.18, 0);
+    haz.scale.set(2.42, 0.24, 0.14);
+    g.add(haz);
     for (const bx of [-0.92, 0.92]) {
       const lamp = new Mesh(SHARED.unitCyl, SHARED.amberMat);
       lamp.scale.set(0.085, 0.14, 0.085);
@@ -557,26 +514,25 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
     return {
       kind, mesh: g, lane: 0, x: 0, z: 0,
       ownSpeed: 14.5,
-      halfW: 1.26, halfLen: 4.5, topY: 3.1, clearanceY: 0, jumpable: false,
+      halfW: 1.15, halfLen: 2.75, topY: 2.4, clearanceY: 0, jumpable: false,
       nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: 5.5, lightColor: [1.0, 0.88, 0.65], lightIntensity: 26, wheels: truck.wheels,
+      headlightZ: 2.8, lightColor: [1.0, 0.88, 0.65], lightIntensity: 26, wheels: truck.wheels,
     };
   }
 
-  // 'cones' — Tier 1 HOP (`topY: 0.72m`)
+  // 'cones' — real scuffed CC0 traffic cones (`cone.glb`)!
   addContactShadow(g, 2.7, 1.1);
-  addBox(g, SHARED.hazardMat, 0, 0.56, 0, 2.2, 0.24, 0.14);
+  const bar = new Mesh(SHARED.unitBox, SHARED.hazardMat);
+  bar.position.set(0, 0.56, 0);
+  bar.scale.set(2.2, 0.22, 0.12);
+  g.add(bar);
   for (const cx of [-0.82, 0, 0.82]) {
-    addBox(g, SHARED.darkMetal, cx, 0.03, 0.18, 0.38, 0.06, 0.38);
-    const cone = new Mesh(SHARED.coneGeo, SHARED.coneMat);
-    cone.position.set(cx, 0.38, 0.18);
-    cone.castShadow = true;
-    const stripe = new Mesh(SHARED.coneStripeGeo, SHARED.coneStripeMat);
-    stripe.position.set(cx, 0.44, 0.18);
-    g.add(cone, stripe);
+    const { root } = cloneAndPrepVehicle(TEMPLATES.cone, null, false);
+    root.position.set(cx, 0, 0.18);
+    g.add(root);
   }
   const beacon = new Mesh(SHARED.unitCyl, SHARED.amberMat);
-  beacon.scale.set(0.09, 0.14, 0.09);
+  beacon.scale.set(0.085, 0.13, 0.085);
   beacon.position.set(0, 0.78, 0);
   g.add(beacon);
 
@@ -589,7 +545,6 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
   };
 }
 
-/** Acquire pooled vehicle obstacle — ZERO GPU buffer allocations on reuse! */
 export function acquireObstacle(kind: ObstacleKind, laneX: number, z: number, seed: number): VehicleObstacle {
   const bucket = POOL.get(kind);
   const obs = bucket && bucket.length > 0 ? bucket.pop()! : buildObstacleFresh(kind, seed);
@@ -603,7 +558,6 @@ export function acquireObstacle(kind: ObstacleKind, laneX: number, z: number, se
   return obs;
 }
 
-/** Return despawned obstacle to pool cleanly */
 export function releaseObstacle(obs: VehicleObstacle): void {
   obs.mesh.visible = false;
   let bucket = POOL.get(obs.kind);

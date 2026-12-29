@@ -70,6 +70,18 @@ class CDPClient {
   close() { this.ws.close(); }
 }
 
+async function waitForDebug(cdp, timeoutMs = 20000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const ok = await cdp.eval(`Boolean(window.__PIG_DEBUG__)`);
+      if (ok) return;
+    } catch {}
+    await sleep(300);
+  }
+  throw new Error('Timed out waiting for window.__PIG_DEBUG__');
+}
+
 async function run() {
   const preview = spawn('npm', ['run', 'preview'], { cwd: ROOT, stdio: 'pipe' });
   const chromium = spawn(
@@ -121,32 +133,32 @@ async function run() {
     // --- DESKTOP 1366x820 ---
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 820, deviceScaleFactor: 1, mobile: false });
     await cdp.send('Page.navigate', { url: URL });
-    await sleep(3400);
+    await waitForDebug(cdp, 35000);
+    await sleep(600);
     console.log('desktopInit:', JSON.stringify(await cdp.eval(`window.__PIG_DEBUG__?.getState()`)));
-    await sleep(1000);
     await cdp.shot(resolve(OUT_DIR, 'v3-desktop-01-title.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.setIntroOrbit(1.28, 1.52, 0.25)`);
-    await sleep(900);
+    await sleep(450);
     await cdp.shot(resolve(OUT_DIR, 'v3-desktop-02-orbit.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.setWeather('storm', true); window.__PIG_DEBUG__.stageGameplay(139, 28, 0, -1.6, false);`);
-    await sleep(1100);
+    await sleep(550);
     await cdp.shot(resolve(OUT_DIR, 'v3-desktop-03-storm-140kg.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.setWeather('sunny', false); window.__PIG_DEBUG__.stageGameplay(58, 846, 45, -1.6, true);`);
-    await sleep(1100);
+    await sleep(550);
     await cdp.shot(resolve(OUT_DIR, 'v3-desktop-04-sunny-58kg-slide.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameOver(846, 58, 45);`);
-    await sleep(900);
+    await sleep(450);
     await cdp.shot(resolve(OUT_DIR, 'v3-desktop-05-gameover.png'));
 
-    // --- MOBILE PORTRAIT 390x844 (Touch + overlap verification!) ---
+    // --- MOBILE PORTRAIT 390x844 (reuse loaded GLB/PBR scene — reset cleanly to Title!) ---
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: true });
-    await cdp.send('Page.navigate', { url: URL });
-    await sleep(3200);
+    await cdp.eval(`document.getElementById('btn-go-title')?.click(); window.__PIG_DEBUG__?.setWeather('twilight', false);`);
+    await sleep(600);
     const mobileTitleCheck = await cdp.eval(`(() => {
       const hint = document.getElementById('title-hint')?.getBoundingClientRect();
       const ctrl = document.getElementById('corner-controls')?.getBoundingClientRect();
@@ -158,7 +170,7 @@ async function run() {
     await cdp.shot(resolve(OUT_DIR, 'v3-mobile-01-title.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(136, 44, 5, -1.6, false);`);
-    await sleep(1100);
+    await sleep(550);
     const mobileRunCheck = await cdp.eval(`(() => {
       const hud = document.getElementById('hud')?.getBoundingClientRect();
       const pause = document.getElementById('btn-pause')?.getBoundingClientRect();
@@ -170,7 +182,7 @@ async function run() {
     await cdp.shot(resolve(OUT_DIR, 'v3-mobile-02-gameplay.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.stageGameOver(412, 88, 25);`);
-    await sleep(900);
+    await sleep(450);
     await cdp.shot(resolve(OUT_DIR, 'v3-mobile-03-gameover.png'));
 
     // --- OG 1200x630 & BrainRush Hub Card 800x420 (reuse already-loaded page!) ---

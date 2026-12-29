@@ -8,12 +8,14 @@
 import {
   BackSide,
   Color,
+  EquirectangularReflectionMapping,
   Mesh,
   PMREMGenerator,
   Scene,
   ShaderMaterial,
   SphereGeometry,
   Vector3,
+  type DataTexture,
   type WebGLRenderer,
 } from 'three';
 import type { WeatherPreset } from './weather';
@@ -24,9 +26,15 @@ export class TwilightSky {
   readonly sunDir = new Vector3(-0.35, 0.14, -1.0).normalize();
   private pmrem: PMREMGenerator;
   private readonly envCache = new Map<string, ReturnType<PMREMGenerator['fromScene']>>();
+  private hdriEnv: ReturnType<PMREMGenerator['fromEquirectangular']> | null = null;
 
-  constructor(scene: Scene, renderer: WebGLRenderer, initialPreset: WeatherPreset) {
+  constructor(scene: Scene, renderer: WebGLRenderer, initialPreset: WeatherPreset, hdriTex?: DataTexture) {
     this.pmrem = new PMREMGenerator(renderer);
+    this.pmrem.compileEquirectangularShader();
+    if (hdriTex) {
+      hdriTex.mapping = EquirectangularReflectionMapping;
+      this.hdriEnv = this.pmrem.fromEquirectangular(hdriTex);
+    }
 
     const geo = new SphereGeometry(380, 48, 28);
     this.material = new ShaderMaterial({
@@ -175,6 +183,13 @@ export class TwilightSky {
       this.material.uniforms.uTownHaze.value.set(0.24, 0.19, 0.12);
     } else {
       this.material.uniforms.uTownHaze.value.set(0.24, 0.11, 0.038);
+    }
+
+    // Use real photographic overcast twilight HDRI PMREM for wet dusk/storm/fog specular reflections!
+    if (this.hdriEnv && preset.id !== 'sunny') {
+      scene.environment = this.hdriEnv.texture;
+      scene.environmentIntensity = preset.envIntensity * (preset.id === 'storm' ? 0.85 : 1.25);
+      return;
     }
 
     let cached = this.envCache.get(preset.id);

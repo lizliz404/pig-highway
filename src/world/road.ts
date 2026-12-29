@@ -27,7 +27,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { LANE_WIDTH, ROAD_CARRIAGE_WIDTH, ROAD_TOTAL_WIDTH } from '../config';
-import { createAsphaltDetailTexture } from '../view/textures';
+import type { RoadPbrMaps } from '../assets/loaders';
 import type { QualityProfile } from './quality';
 
 export const MAX_ROAD_LIGHTS = 12;
@@ -60,7 +60,13 @@ export class WetHighwayRoad {
   private lastH = 0;
   private scrollDist = 0;
 
-  constructor(scene: Scene, quality: QualityProfile, fogColorHex: number, fogDensity: number) {
+  constructor(
+    scene: Scene,
+    quality: QualityProfile,
+    fogColorHex: number,
+    fogDensity: number,
+    asphaltPbr: RoadPbrMaps,
+  ) {
     this.planarEnabled = quality.enablePlanarReflection;
     this.reflectionScale = quality.reflectionScale;
 
@@ -68,7 +74,6 @@ export class WetHighwayRoad {
     this.lightColors = Array.from({ length: MAX_ROAD_LIGHTS }, () => new Vector3(1, 1, 1));
     this.tireWakes = Array.from({ length: MAX_TIRE_WAKES }, () => new Vector4(0, 0, 0, -1));
 
-    const asphaltTex = createAsphaltDetailTexture();
     const geo = new PlaneGeometry(ROAD_TOTAL_WIDTH + 6.0, 460, 1, 1);
     geo.rotateX(-Math.PI / 2);
 
@@ -76,7 +81,9 @@ export class WetHighwayRoad {
       glslVersion: GLSL3,
       uniforms: {
         uReflectTex: { value: null },
-        uAsphaltTex: { value: asphaltTex },
+        uAsphaltTex: { value: asphaltPbr.diff },
+        uAsphaltNor: { value: asphaltPbr.nor },
+        uAsphaltRough: { value: asphaltPbr.rough },
         uHasReflection: { value: 0.0 },
         uTextureMatrix: { value: this.textureMatrix },
         uTime: { value: 0.0 },
@@ -113,6 +120,8 @@ export class WetHighwayRoad {
 
         uniform sampler2D uReflectTex;
         uniform sampler2D uAsphaltTex;
+        uniform sampler2D uAsphaltNor;
+        uniform sampler2D uAsphaltRough;
         uniform float uHasReflection;
         uniform float uTime;
         uniform float uScroll;
@@ -184,11 +193,16 @@ export class WetHighwayRoad {
           float halfCarriage = uCarriageWidth * 0.5;
           float camDist = length(uCamPos - vWorldPos);
 
-          // Dual-scale rotated mineral asphalt sampling (eliminates visible tiling!)
-          vec2 u1 = roadUv / 3.8;
-          vec2 u2 = mat2(0.8, 0.6, -0.6, 0.8) * roadUv / 5.6 + 0.37;
-          float mixer = smoothstep(0.35, 0.65, vn(roadUv * 0.35));
-          float grain = mix(texture(uAsphaltTex, u1).r, texture(uAsphaltTex, u2).r, mixer);
+          // Dual-scale rotated REAL CC0 PBR asphalt photography sampling (zero tiling!)
+          vec2 u1 = roadUv / 4.2;
+          vec2 u2 = mat2(0.8, 0.6, -0.6, 0.8) * roadUv / 6.3 + 0.37;
+          float mixer = smoothstep(0.32, 0.68, vn(roadUv * 0.28));
+          vec3 pbrAlb = mix(texture(uAsphaltTex, u1).rgb, texture(uAsphaltTex, u2).rgb, mixer);
+          vec3 pbrNor1 = texture(uAsphaltNor, u1).rgb * 2.0 - 1.0;
+          vec3 pbrNor2 = texture(uAsphaltNor, u2).rgb * 2.0 - 1.0;
+          vec2 pbrSlope = mix(pbrNor1.xy, pbrNor2.xy, mixer);
+          float pbrRough = mix(texture(uAsphaltRough, u1).r, texture(uAsphaltRough, u2).r, mixer);
+          float grain = dot(pbrAlb, vec3(0.299, 0.587, 0.114));
           float micro = vn(roadUv * 24.0);
 
           // Lane geometry: worn wet wheel ruts & darkened oil drip centerline!
@@ -237,9 +251,9 @@ export class WetHighwayRoad {
             }
           }
 
-          // Rich moody asphalt albedo
-          vec3 dryCol = vec3(0.022, 0.024, 0.029) * uBaseBright * (0.72 + grain * 0.48 + micro * 0.14);
-          vec3 wetCol = vec3(0.008, 0.010, 0.014) * mix(uBaseBright, 1.0, wetness) * (0.82 + grain * 0.30);
+          // Rich moody photographic asphalt albedo (real CC0 Poly Haven asphalt_02 maps!)
+          vec3 dryCol = pbrAlb * 0.14 * uBaseBright * (0.86 + micro * 0.18);
+          vec3 wetCol = pbrAlb * 0.048 * mix(uBaseBright, 1.0, wetness);
           vec3 albedo = mix(dryCol, wetCol, wetness);
           albedo *= (1.0 - oil * 0.34) * (1.0 - puddle * 0.42);
           albedo *= mix(1.0, 0.68, patchMask);
@@ -265,9 +279,9 @@ export class WetHighwayRoad {
           albedo = mix(albedo, vec3(0.36, 0.37, 0.38) * mix(uBaseBright * 0.85, 1.0, wetness), whiteMark * (1.0 - puddle * 0.44));
           albedo = mix(albedo, vec3(0.50, 0.30, 0.025) * mix(uBaseBright * 0.85, 1.0, wetness), yellowMark * (1.0 - puddle * 0.38));
 
-          // Surface normal from rain ripples & asphalt micro-grain
+          // Surface normal from rain ripples & real PBR asphalt normal map
           vec2 rip = (rainRipple(roadUv * 0.9, uTime) + rainRipple(roadUv * 1.5 + 3.7, uTime * 1.15)) * puddle;
-          vec2 gritN = (vec2(vn(roadUv * 26.0), vn(roadUv * 26.0 + 7.1)) - 0.5) * 0.075 * (1.0 - puddle * 0.92);
+          vec2 gritN = pbrSlope * 0.26 * (1.0 - puddle * 0.90);
           vec3 gN = normalize(vec3(rip.x + gritN.x, 1.0, rip.y + gritN.y));
 
           vec3 toEye = uCamPos - vWorldPos;
@@ -277,7 +291,7 @@ export class WetHighwayRoad {
           float fT = dot(gN.xz, along);
           float sT = dot(gN.xz, vec2(-along.y, along.x));
 
-          float rgh = mix(mix(0.52, 0.24, wetness) * (0.72 + 0.45 * grain), 0.045, puddle);
+          float rgh = mix(mix(0.58, 0.24, wetness) * (0.55 + 0.72 * pbrRough), 0.042, puddle);
           rgh = clamp(rgh + dryWake * 0.16, 0.04, 1.0);
 
           // TRUE 6-TAP VIEW-RAY-ALIGNED MIPMAPPED textureLod PLANAR REFLECTION!

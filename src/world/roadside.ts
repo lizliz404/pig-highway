@@ -30,9 +30,9 @@ import {
 } from '../config';
 import {
   createBillboardTexture,
-  createConcreteTexture,
   createHighwaySignTexture,
 } from '../view/textures';
+import type { RoadPbrMaps } from '../assets/loaders';
 
 export interface StreetlightPos {
   x: number;
@@ -51,13 +51,26 @@ export class HighwayRoadside {
 
   private readonly totalLampSpan = STREETLIGHT_COUNT * STREETLIGHT_SPACING;
 
-  constructor(scene: Scene) {
-    const concreteTex = createConcreteTexture();
-    const concreteMat = new MeshStandardMaterial({ map: concreteTex, color: 0x7b7e82, roughness: 0.88, metalness: 0.05 });
-    const bridgeConcreteMat = new MeshStandardMaterial({ map: concreteTex, color: 0x5c6066, roughness: 0.84, metalness: 0.06 });
+  constructor(scene: Scene, concretePbr: RoadPbrMaps) {
+    const concreteMat = new MeshStandardMaterial({
+      map: concretePbr.diff,
+      normalMap: concretePbr.nor,
+      roughnessMap: concretePbr.rough,
+      color: 0x7a8088,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const bridgeConcreteMat = new MeshStandardMaterial({
+      map: concretePbr.diff,
+      normalMap: concretePbr.nor,
+      roughnessMap: concretePbr.rough,
+      color: 0x545960,
+      roughness: 0.88,
+      metalness: 0.06,
+    });
     const steelMat = new MeshStandardMaterial({ color: 0x59626c, roughness: 0.42, metalness: 0.78 });
     const darkSteelMat = new MeshStandardMaterial({ color: 0x222830, roughness: 0.52, metalness: 0.68 });
-    const earthMat = new MeshStandardMaterial({ color: 0x121619, roughness: 0.96, metalness: 0.02 });
+    const earthMat = new MeshStandardMaterial({ color: 0x090c10, roughness: 0.96, metalness: 0.02 });
     const sodiumBulbMat = new MeshStandardMaterial({
       color: 0xffe4ad,
       emissive: 0xffa638,
