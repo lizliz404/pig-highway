@@ -596,34 +596,31 @@
         z-index: 14;
       }
 
-      /* Neo-brutalist ALL-CAPS 2D impact-frame screen stamp (*The Witness* comic flash!) */
+      /* Raw distressed ALL-CAPS 2D impact-frame screen stamp (`witness-vfx-01/05` — zero cartoon bubble!) */
       #impact-stamp {
         position: fixed;
         top: 23%;
         left: 50%;
-        transform: translate(-50%, -50%) rotate(-7deg) scale(0.7);
+        transform: translate(-50%, -50%) rotate(-5deg) scale(0.75);
         pointer-events: none;
         z-index: 22;
         font-weight: 900;
-        font-style: italic;
-        font-size: clamp(46px, 9.5vw, 96px);
-        line-height: 0.9;
-        letter-spacing: 0.04em;
+        font-size: clamp(56px, 11vw, 118px);
+        line-height: 0.88;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
-        color: #f0ff26;
+        color: #16301f;
         text-shadow:
-          -6px 4px 0 #00f0ff,
-           6px -4px 0 #ff1f7a,
-          -3px -3px 0 #090612, 3px -3px 0 #090612,
-          -3px  3px 0 #090612, 3px  3px 0 #090612,
-           9px  9px 0 #090612;
+          -4px 2px 0 rgba(24, 255, 118, 0.65),
+           4px -2px 0 rgba(255, 42, 166, 0.60),
+           0px 0px 2px rgba(255, 254, 248, 0.9);
         opacity: 0;
         white-space: nowrap;
-        transition: opacity 0.06s linear, transform 0.08s cubic-bezier(0.22, 1, 0.36, 1);
+        transition: opacity 0.05s linear, transform 0.07s cubic-bezier(0.22, 1, 0.36, 1);
       }
       #impact-stamp.show {
         opacity: 1;
-        transform: translate(-50%, -50%) rotate(-7deg) scale(1.06);
+        transform: translate(-50%, -50%) rotate(-5deg) scale(1.04);
       }
     </style>
   </head>

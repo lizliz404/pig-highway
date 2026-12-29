@@ -399,54 +399,60 @@ game.events = {
     const sp = new Vector3();
     heroTruck.latchSparkAnchor.getWorldPosition(sp);
     particles.emitSparks(sp.x, sp.y, sp.z, 28);
-    comicFx.pop('BOOM!', sp.x, sp.y + 0.8, sp.z, '#ff1f7a', 3.0, 0.78);
-    triggerImpact(0.75, 0.16, 'BOOM!');
+    particles.emitShards(sp.x, sp.y, sp.z, 22, 1.15);
+    comicFx.pop('BOOM', sp.x, sp.y + 0.8, sp.z, 'dark', 3.4, 0.72);
+    triggerImpact(0.75, 0.14, 'BOOM');
   },
   onSplashImpact: (x, z, power, ring) => {
     audio.playSplash(power);
     if (ring) {
       audio.playOink(1.18);
-      comicFx.pop('BOOM!', x, 1.55, z, '#eaff24', 3.1, 0.82);
-      triggerImpact(0.95, 0.18, 'BOOM!');
+      particles.emitShards(x, 0.5, z, 28, 1.25);
+      comicFx.pop('BOOM', x, 1.55, z, 'dark', 3.6, 0.78);
+      triggerImpact(0.95, 0.15, 'BOOM');
     }
     particles.emitSplash(x, 0.05, z, Math.round(28 * power), power, ring && activeWeather.wetness > 0.2);
   },
   onGuardrailScrape: (x) => {
     audio.playLatchClang();
     particles.emitSparks(x + Math.sign(x) * 0.4, 0.5, 0, 10);
-    comicFx.pop('SKRRR!', x, 1.3, 0, '#00f0ff', 2.2, 0.58);
+    particles.emitShards(x, 0.6, 0, 12, 0.9);
+    comicFx.pop('SKRRR', x, 1.3, 0, 'white', 2.8, 0.56);
   },
   onJump: () => {
     audio.playJump();
     audio.playOink(1.15 + game.physics.jumpTier * 0.12);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 10, 0.45, false);
-    comicFx.pop(game.physics.jumpTier >= 3 ? 'WOOSH!' : 'OINK!', game.pigX, game.pigY + 1.55, game.pigZ, '#ff1f7a', 2.35, 0.6);
+    comicFx.pop(game.physics.jumpTier >= 3 ? 'CRASH' : 'OINK', game.pigX, game.pigY + 1.55, game.pigZ, 'white', 2.8, 0.58);
   },
   onSlide: () => {
     audio.playSlide();
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 12, 0.45, false);
-    comicFx.pop('SKRRR!', game.pigX, 1.15, game.pigZ, '#00f0ff', 2.35, 0.6);
+    particles.emitShards(game.pigX, 0.25, game.pigZ, 14, 0.95);
+    comicFx.pop('SKRRR', game.pigX, 1.15, game.pigZ, 'white', 2.8, 0.58);
   },
   onCloseCall: (pts, tag, kgLost, x, y) => {
     audio.playCloseCallHorn(tag === 'under_semi');
     particles.emitSweat(x, y + 0.4, game.pigZ, tag === 'close' ? 12 : 20);
+    particles.emitShards(x, y + 0.7, game.pigZ - 0.5, tag === 'under_semi' ? 26 : 16, 1.2);
     const label =
       tag === 'under_semi' ? `UNDER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : tag === 'vault' ? `OVER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : `CLOSE +${pts}  -${kgLost.toFixed(1)}KG`;
-    const burst = tag === 'under_semi' ? 'UNDER IT!' : tag === 'vault' ? 'WOOSH!' : 'CLOSE!';
-    comicFx.pop(burst, x + 0.6, y + 1.65, game.pigZ - 0.5, tag === 'under_semi' ? '#eaff24' : '#ff1f7a', 2.8, 0.8);
-    comicFx.pop(`-${kgLost.toFixed(1)} KG!`, x - 0.65, y + 2.35, game.pigZ - 0.8, '#00f0ff', 2.15, 0.76);
+    const burst = tag === 'under_semi' ? 'UNDER IT' : tag === 'vault' ? 'WOOSH' : 'CLOSE';
+    comicFx.pop(burst, x + 0.6, y + 1.65, game.pigZ - 0.5, tag === 'under_semi' ? 'flash' : 'white', 3.4, 0.74);
+    comicFx.pop(`-${kgLost.toFixed(1)} KG`, x - 0.65, y + 2.35, game.pigZ - 0.8, 'white', 2.6, 0.7);
     showCallout(label);
-    triggerImpact(tag === 'under_semi' ? 0.92 : 0.62, tag === 'under_semi' ? 0.19 : 0.15, burst);
+    triggerImpact(tag === 'under_semi' ? 0.95 : 0.68, tag === 'under_semi' ? 0.16 : 0.12, burst);
   },
   onMilestone: (_kg, label) => {
     audio.playWeightMilestone();
     audio.playOink(1.36);
     particles.emitSweat(game.pigX, game.pigY + 0.6, game.pigZ, 22);
-    comicFx.pop(`${_kg} KG!`, game.pigX, game.pigY + 2.1, game.pigZ - 1.0, '#eaff24', 3.1, 0.92);
+    particles.emitShards(game.pigX, game.pigY + 0.8, game.pigZ, 24, 1.2);
+    comicFx.pop(`${_kg} KG`, game.pigX, game.pigY + 2.1, game.pigZ - 1.0, 'flash', 3.5, 0.82);
     showCallout(label);
-    triggerImpact(0.85, 0.18, `${_kg} KG!`);
+    triggerImpact(0.85, 0.15, `${_kg} KG`);
   },
   onCrash: () => {
     calloutTimer = 0;
@@ -454,8 +460,9 @@ game.events = {
     audio.playCrash();
     particles.emitSparks(game.pigX, 0.6, game.pigZ, 20);
     particles.emitSplash(game.pigX, 0.05, game.pigZ, 22, 0.85, activeWeather.wetness > 0.2);
-    comicFx.pop('SPLAT!', game.pigX, 1.85, game.pigZ, '#ff1f7a', 3.6, 0.98);
-    triggerImpact(1.0, 0.20, 'SPLAT!');
+    particles.emitShards(game.pigX, 0.8, game.pigZ, 36, 1.45);
+    comicFx.pop('CRASH', game.pigX, 1.85, game.pigZ, 'flash', 4.0, 0.92);
+    triggerImpact(1.0, 0.16, 'CRASH');
     updateGameOverUI();
   },
   onIdleOink: () => audio.playOink(0.95),
@@ -1119,11 +1126,13 @@ requestAnimationFrame(animate);
     syncBodyStateClass();
     if (closeCount > 0) {
       showCallout('UNDER IT +10  -4.6KG');
-      comicFx.pop('UNDER IT!', xPos + 1.5, 2.05, -2.2, '#eaff24', 3.1, 2.4);
-      comicFx.pop('-4.6 KG!', xPos - 1.6, 2.55, -2.4, '#00f0ff', 2.45, 2.4);
-      comicFx.pop('SKRRR!', xPos + 0.4, 1.35, -1.2, '#ff1f7a', 2.35, 2.4);
+      particles.emitShards(xPos, 0.8, -1.8, 32, 1.25);
+      comicFx.pop('CRASH', xPos + 1.55, 2.05, -2.2, 'flash', 3.8, 2.4);
+      comicFx.pop('-4.6 KG', xPos - 1.65, 2.5, -2.4, 'white', 2.8, 2.4);
+      comicFx.pop('SKRRR', xPos + 0.4, 1.25, -1.2, 'dark', 2.9, 2.4);
     } else if (weightKg >= 120) {
-      comicFx.pop('OINK!', xPos + 1.6, 2.0, -2.2, '#ff1f7a', 2.75, 2.4);
+      particles.emitShards(xPos, 0.7, -1.8, 18, 1.0);
+      comicFx.pop('BOOM', xPos + 1.65, 2.0, -2.2, 'dark', 3.4, 2.4);
     }
   },
   triggerImpact: (strength = 0.9, durationSec = 0.18, word?: string) => {

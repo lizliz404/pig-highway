@@ -7,15 +7,22 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  Color,
+  DoubleSide,
+  DynamicDrawUsage,
+  InstancedMesh,
   LineBasicMaterial,
   LineSegments,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
   NormalBlending,
   Points,
   PointsMaterial,
+  Quaternion,
   RingGeometry,
-  MeshBasicMaterial,
-  Mesh,
-  DoubleSide,
+  Vector3,
+  Euler,
   type Scene,
 } from 'three';
 import type { ArtStyle } from './style';
@@ -98,6 +105,17 @@ interface BurstParticle {
   gravity: number;
 }
 
+interface ShardParticle {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  rx: number; ry: number; rz: number;
+  vrx: number; vry: number; vrz: number;
+  scale: number;
+  life: number; maxLife: number;
+}
+
+const WITNESS_SHARD_HEX = [0xff2aa6, 0x1ff0ff, 0x26ff88, 0xfffef8, 0x0c0b12];
+
 export class HighwayParticles {
   private readonly rainLines: LineSegments;
   private readonly rainPos: Float32Array;
@@ -111,6 +129,17 @@ export class HighwayParticles {
   private readonly burstCol: Float32Array;
   private readonly bursts: BurstParticle[] = [];
   private readonly maxBursts: number;
+
+  // *The Witness* flat unlit neon geometric triangle confetti shards (`witness-vfx-01/03/04`)
+  private readonly shardMesh: InstancedMesh;
+  private readonly shards: ShardParticle[] = [];
+  private readonly maxShards = 120;
+  private readonly tmpMat = new Matrix4();
+  private readonly tmpPos = new Vector3();
+  private readonly tmpQuat = new Quaternion();
+  private readonly tmpScale = new Vector3();
+  private readonly tmpEuler = new Euler();
+  private isComicStyle = false;
 
   private readonly splashRing: Mesh;
   private splashRingLife = 0;
@@ -180,6 +209,39 @@ export class HighwayParticles {
     this.splashRing = new Mesh(ringGeo, ringMat);
     this.splashRing.position.y = 0.03;
     scene.add(this.splashRing);
+
+    // 4. Flat unlit neon geometric triangle confetti shards (*The Witness* witness-vfx-01/03/04!)
+    const triGeo = new BufferGeometry();
+    triGeo.setAttribute(
+      'position',
+      new BufferAttribute(
+        new Float32Array([
+           0.14,  0.00, 0,
+          -0.10, -0.09, 0,
+          -0.08,  0.10, 0,
+        ]),
+        3,
+      ),
+    );
+    const triMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      side: DoubleSide,
+      fog: false,
+      transparent: true,
+      opacity: 0.94,
+    });
+    this.shardMesh = new InstancedMesh(triGeo, triMat, this.maxShards);
+    this.shardMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.shardMesh.frustumCulled = false;
+    this.shardMesh.count = 0;
+    this.shardMesh.visible = false;
+    const c = new Color();
+    for (let i = 0; i < this.maxShards; i++) {
+      c.setHex(WITNESS_SHARD_HEX[i % WITNESS_SHARD_HEX.length]);
+      this.shardMesh.setColorAt(i, c);
+    }
+    if (this.shardMesh.instanceColor) this.shardMesh.instanceColor.needsUpdate = true;
+    scene.add(this.shardMesh);
   }
 
   applyWeather(
@@ -197,6 +259,12 @@ export class HighwayParticles {
     this.rainSpeed = fallSpeed;
     this.splashColor = splashColor;
     const isComic = style === 'comic';
+    this.isComicStyle = isComic;
+    this.shardMesh.visible = isComic;
+    if (!isComic) {
+      this.shards.length = 0;
+      this.shardMesh.count = 0;
+    }
     this.rainLines.visible = mode !== 'dust';
     if (modeChanged) {
       for (let i = 0; i < this.rainCount; i++) this.resetRainDrop(i, true);
@@ -249,6 +317,35 @@ export class HighwayParticles {
       this.splashRing.position.set(x, 0.035, z);
       this.splashRing.scale.setScalar(1);
       this.splashRingLife = 0.62;
+    }
+    if (this.isComicStyle) {
+      this.emitShards(x, y + 0.15, z, Math.max(2, Math.round(count * 0.45)), power);
+    }
+  }
+
+  emitShards(x: number, y: number, z: number, count: number, power = 1.0): void {
+    if (!this.isComicStyle) return;
+    for (let i = 0; i < count; i++) {
+      if (this.shards.length >= this.maxShards) this.shards.shift();
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (2.2 + Math.random() * 5.8) * power;
+      this.shards.push({
+        x: x + (Math.random() - 0.5) * 0.9,
+        y: y + Math.random() * 0.5,
+        z: z + (Math.random() - 0.5) * 0.6,
+        vx: Math.cos(ang) * spd,
+        vy: (1.8 + Math.random() * 4.8) * power,
+        vz: Math.sin(ang) * spd + 1.8,
+        rx: Math.random() * Math.PI * 2,
+        ry: Math.random() * Math.PI * 2,
+        rz: Math.random() * Math.PI * 2,
+        vrx: (Math.random() - 0.5) * 14,
+        vry: (Math.random() - 0.5) * 14,
+        vrz: (Math.random() - 0.5) * 14,
+        scale: 0.65 + Math.random() * 1.15,
+        life: 0,
+        maxLife: 0.42 + Math.random() * 0.55,
+      });
     }
   }
 
@@ -350,10 +447,45 @@ export class HighwayParticles {
     } else {
       (this.splashRing.material as MeshBasicMaterial).opacity = 0;
     }
+
+    // Update tumbling *The Witness* neon geometric triangle shards
+    if (this.isComicStyle && this.shards.length > 0) {
+      for (let i = this.shards.length - 1; i >= 0; i--) {
+        const s = this.shards[i];
+        s.life += dt;
+        if (s.life >= s.maxLife) {
+          this.shards.splice(i, 1);
+          continue;
+        }
+        s.vy -= 10.5 * dt;
+        s.x += s.vx * dt;
+        s.y = Math.max(0.05, s.y + s.vy * dt);
+        s.z += (s.vz + speed * 0.25) * dt;
+        s.rx += s.vrx * dt;
+        s.ry += s.vry * dt;
+        s.rz += s.vrz * dt;
+      }
+      this.shardMesh.count = this.shards.length;
+      for (let i = 0; i < this.shards.length; i++) {
+        const s = this.shards[i];
+        const fade = Math.max(0.01, 1 - Math.pow(s.life / s.maxLife, 2.0));
+        this.tmpPos.set(s.x, s.y, s.z);
+        this.tmpEuler.set(s.rx, s.ry, s.rz);
+        this.tmpQuat.setFromEuler(this.tmpEuler);
+        this.tmpScale.setScalar(s.scale * fade);
+        this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+        this.shardMesh.setMatrixAt(i, this.tmpMat);
+      }
+      this.shardMesh.instanceMatrix.needsUpdate = true;
+    } else {
+      this.shardMesh.count = 0;
+    }
   }
 
   clearBursts(): void {
     this.bursts.length = 0;
+    this.shards.length = 0;
+    this.shardMesh.count = 0;
     this.splashRingLife = 0;
     (this.splashRing.material as MeshBasicMaterial).opacity = 0;
   }

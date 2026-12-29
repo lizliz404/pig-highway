@@ -163,7 +163,7 @@ async function run() {
     await sleep(450);
     await cdp.shot(resolve(OUT_DIR, 'comic-desktop-03-sunny-58kg-bursts.png'));
 
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(64, 620, 35, -1.55, true); window.__PIG_DEBUG__.triggerImpact(0.95, 2.0, 'UNDER IT!');`);
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(64, 620, 35, -1.55, true); window.__PIG_DEBUG__.triggerImpact(0.96, 2.0, 'BOOM');`);
     await sleep(160);
     await cdp.shot(resolve(OUT_DIR, 'comic-desktop-05-witness-impact.png'));
     await cdp.eval(`window.__PIG_DEBUG__.triggerImpact(0, 0.01);`);
