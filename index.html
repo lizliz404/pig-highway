@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>HIGHWAY PIG — Drop, Run, Lose Weight</title>
+    <meta name="description" content="Fall off a livestock truck onto a rain-slicked twilight highway at 140 kg. Dodge oncoming semis, burn weight every meter, and morph from chubby pig to shredded sprinter." />
+    <meta property="og:title" content="HIGHWAY PIG" />
+    <meta property="og:description" content="140 kg chubby pig falls off a livestock truck. Every meter burns weight. The slimmer you get, the faster you run." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="HIGHWAY PIG" />
+    <meta name="twitter:description" content="Fall off the truck at 140 kg. Run to get shredded." />
+    <meta name="twitter:image" content="./og.png" />
+    <style>
+      :root {
+        --ink: #f7f4ec;
+        --ink-dim: rgba(247, 244, 236, 0.72);
+        --amber: #ffb742;
+        --pink: #ff8fb4;
+        --green: #007d52;
+        --panel: rgba(12, 16, 22, 0.72);
+        --border: rgba(255, 255, 255, 0.16);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+      }
+
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b1018;
+        color: var(--ink);
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        touch-action: none;
+      }
+
+      #app {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+      }
+
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      /* Title minimal CTA overlay (the hero title itself is diegetic 3D highway signs!) */
+      #title-overlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        padding-bottom: max(4.5vh, 30px);
+        gap: 12px;
+        transition: opacity 0.35s ease, transform 0.35s ease;
+      }
+
+      #title-overlay.hidden {
+        opacity: 0;
+        transform: translateY(18px);
+        pointer-events: none;
+      }
+
+      .start-btn {
+        pointer-events: auto;
+        cursor: pointer;
+        border: 2px solid rgba(255, 240, 200, 0.9);
+        background: linear-gradient(180deg, rgba(16, 108, 68, 0.92), rgba(10, 74, 46, 0.95));
+        color: #fffef7;
+        font-weight: 900;
+        font-size: clamp(16px, 2.1vw, 22px);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        padding: 14px 36px;
+        border-radius: 10px;
+        box-shadow: 0 10px 36px rgba(0, 0, 0, 0.55), 0 0 28px rgba(40, 210, 130, 0.25), inset 0 1px 0 rgba(255,255,255,0.35);
+        transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+      }
+
+      .start-btn:hover {
+        transform: translateY(-2px) scale(1.03);
+        filter: brightness(1.08);
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65), 0 0 38px rgba(255, 190, 90, 0.35);
+      }
+
+      .start-btn:active {
+        transform: translateY(1px) scale(0.98);
+      }
+
+      .key-hint {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: rgba(255, 245, 225, 0.8);
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+      }
+
+      /* Ultra-clean in-game HUD */
+      #hud {
+        position: fixed;
+        top: max(16px, env(safe-area-inset-top));
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        pointer-events: none;
+        opacity: 0;
+        transform: translateY(-10px);
+        transition: opacity 0.35s ease, transform 0.35s ease;
+      }
+
+      #hud.visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .hud-strip {
+        display: flex;
+        align-items: center;
+        gap: clamp(18px, 3vw, 34px);
+        padding: 9px 24px;
+        border-radius: 999px;
+        background: rgba(10, 14, 20, 0.56);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+      }
+
+      .hud-stat {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-width: 70px;
+      }
+
+      .hud-label {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        color: var(--ink-dim);
+        text-transform: uppercase;
+        line-height: 1.1;
+      }
+
+      .hud-val {
+        font-variant-numeric: tabular-nums;
+        font-weight: 900;
+        font-size: clamp(20px, 2.6vw, 28px);
+        line-height: 1.1;
+        letter-spacing: 0.01em;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+      }
+
+      #hud-weight {
+        color: var(--pink);
+        transition: color 0.3s ease;
+      }
+
+      #hud-weight.lean {
+        color: #7dffb3;
+      }
+
+      #hud-close {
+        color: var(--amber);
+      }
+
+      /* Weight progress micro-bar inside HUD */
+      .hud-weight-bar {
+        width: 68px;
+        height: 4px;
+        margin-top: 3px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.16);
+        overflow: hidden;
+      }
+
+      .hud-weight-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #6df7ad, #ff8fb4);
+        transform-origin: left center;
+        transition: transform 0.1s linear;
+      }
+
+      /* Close-call floating callout */
+      #callout {
+        position: fixed;
+        top: 22%;
+        left: 50%;
+        transform: translate(-50%, -50%) scale(0.85);
+        font-weight: 900;
+        font-style: italic;
+        font-size: clamp(22px, 3.6vw, 38px);
+        letter-spacing: 0.06em;
+        color: #ffd369;
+        text-shadow: 0 3px 0 rgba(120, 48, 0, 0.9), 0 0 26px rgba(255, 175, 45, 0.8);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.2, 1.35, 0.35, 1);
+        white-space: nowrap;
+      }
+
+      #callout.show {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.06);
+      }
+
+      /* Corner minimal icon buttons */
+      #corner-controls {
+        position: fixed;
+        bottom: max(16px, env(safe-area-inset-bottom));
+        right: max(16px, env(safe-area-inset-right));
+        display: flex;
+        gap: 8px;
+        z-index: 20;
+      }
+
+      .icon-btn {
+        cursor: pointer;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(12, 16, 22, 0.56);
+        backdrop-filter: blur(8px);
+        color: rgba(255, 248, 232, 0.88);
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding: 8px 12px;
+        border-radius: 8px;
+        transition: background 0.15s ease, transform 0.12s ease;
+      }
+
+      .icon-btn:hover {
+        background: rgba(28, 36, 48, 0.82);
+        transform: translateY(-1px);
+      }
+
+      /* Subtle speed-stage badge (top-right) */
+      #tier-badge {
+        position: fixed;
+        top: max(18px, env(safe-area-inset-top));
+        left: max(18px, env(safe-area-inset-left));
+        padding: 5px 10px;
+        border-radius: 6px;
+        background: rgba(12, 16, 22, 0.45);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-dim);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+      }
+
+      #tier-badge.visible {
+        opacity: 1;
+      }
+
+      /* Game Over highway-sign modal */
+      #gameover {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at center, rgba(10, 12, 18, 0.25), rgba(8, 10, 14, 0.72));
+        backdrop-filter: blur(4px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.3s ease;
+        z-index: 30;
+      }
+
+      #gameover.visible {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .go-card {
+        width: min(92vw, 430px);
+        border-radius: 14px;
+        padding: 26px 26px 22px;
+        background: linear-gradient(180deg, rgba(14, 62, 42, 0.94), rgba(11, 24, 22, 0.96));
+        border: 2.5px solid rgba(245, 245, 232, 0.88);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 0 4px rgba(10, 14, 20, 0.55);
+        text-align: center;
+      }
+
+      .go-tag {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.18em;
+        color: #161616;
+        background: #ffb742;
+        padding: 3px 10px;
+        border-radius: 4px;
+        margin-bottom: 10px;
+      }
+
+      .go-title {
+        font-size: clamp(28px, 5vw, 38px);
+        font-weight: 900;
+        letter-spacing: 0.04em;
+        line-height: 1.05;
+        margin-bottom: 18px;
+        text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+      }
+
+      .go-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+
+      .go-cell {
+        background: rgba(0, 0, 0, 0.28);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 9px;
+        padding: 10px 8px;
+      }
+
+      .go-cell-label {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-dim);
+      }
+
+      .go-cell-val {
+        font-variant-numeric: tabular-nums;
+        font-size: 22px;
+        font-weight: 900;
+        margin-top: 2px;
+      }
+
+      .go-cell-val.pink { color: var(--pink); }
+      .go-cell-val.amber { color: var(--amber); }
+      .go-cell-val.mint { color: #7dffb3; }
+
+      .go-sub {
+        margin-top: 10px;
+        font-size: 11px;
+        color: rgba(255, 245, 225, 0.72);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      /* Intro skip / drop vignette flash */
+      #flash {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(circle at 50% 60%, rgba(255, 232, 198, 0.45), rgba(255, 110, 80, 0.18));
+        opacity: 0;
+        transition: opacity 0.28s ease;
+        z-index: 15;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="tier-badge">140 KG · HEAVY</div>
+
+    <div id="hud">
+      <div class="hud-strip">
+        <div class="hud-stat">
+          <span class="hud-label">Meters</span>
+          <span class="hud-val" id="hud-meters">0</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">Weight</span>
+          <span class="hud-val" id="hud-weight">140 kg</span>
+          <div class="hud-weight-bar"><div class="hud-weight-fill" id="hud-weight-fill"></div></div>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">Close</span>
+          <span class="hud-val" id="hud-close">0</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="callout">CLOSE +5</div>
+    <div id="flash"></div>
+
+    <div id="title-overlay">
+      <button class="start-btn" id="btn-start" type="button">DROP &amp; RUN</button>
+      <div class="key-hint">A/D Lanes · W/Space Hop · S Belly-Slide · V Cam</div>
+    </div>
+
+    <div id="gameover">
+      <div class="go-card">
+        <div class="go-tag" id="go-tag">BACK ON THE TRUCK</div>
+        <div class="go-title" id="go-title">140 KG → 96 KG</div>
+        <div class="go-grid">
+          <div class="go-cell">
+            <div class="go-cell-label">Distance</div>
+            <div class="go-cell-val" id="go-meters">0 m</div>
+          </div>
+          <div class="go-cell">
+            <div class="go-cell-label">Weight Lost</div>
+            <div class="go-cell-val mint" id="go-lost">-0 kg</div>
+          </div>
+          <div class="go-cell">
+            <div class="go-cell-label">Best Run</div>
+            <div class="go-cell-val amber" id="go-best">0 m</div>
+          </div>
+          <div class="go-cell">
+            <div class="go-cell-label">Lightest Ever</div>
+            <div class="go-cell-val pink" id="go-lightest">140 kg</div>
+          </div>
+        </div>
+        <button class="start-btn" id="btn-retry" type="button" style="width:100%;">DROP AGAIN</button>
+        <div class="go-sub">Space / Enter to restart · V to toggle snout cam</div>
+      </div>
+    </div>
+
+    <div id="corner-controls">
+      <button class="icon-btn" id="btn-cam" type="button" title="Toggle camera (V)">CAM: 3P</button>
+      <button class="icon-btn" id="btn-mute" type="button" title="Toggle audio (M)">SFX: ON</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,276 @@
+/**
+ * Rain Streaks, Puddle Splashes, Tailgate Sparks & Sweat Droplets (`src/world/particles.ts`).
+ * Pure GPU-lightweight BufferGeometry systems with zero per-frame allocations!
+ */
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  LineBasicMaterial,
+  LineSegments,
+  Points,
+  PointsMaterial,
+  RingGeometry,
+  MeshBasicMaterial,
+  Mesh,
+  DoubleSide,
+  type Scene,
+} from 'three';
+
+function createSoftDotTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  grad.addColorStop(0.32, 'rgba(255,255,255,0.72)');
+  grad.addColorStop(0.7, 'rgba(255,255,255,0.18)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createRippleRingTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 34, 64, 64, 64);
+  grad.addColorStop(0.0, 'rgba(200,235,255,0.0)');
+  grad.addColorStop(0.45, 'rgba(210,238,255,0.0)');
+  grad.addColorStop(0.68, 'rgba(225,244,255,0.72)');
+  grad.addColorStop(0.84, 'rgba(180,225,255,0.22)');
+  grad.addColorStop(1.0, 'rgba(180,225,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+interface BurstParticle {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  r: number; g: number; b: number;
+  life: number; maxLife: number;
+  gravity: number;
+}
+
+export class HighwayParticles {
+  private readonly rainLines: LineSegments;
+  private readonly rainPos: Float32Array;
+  private readonly rainCount: number;
+
+  private readonly burstPoints: Points;
+  private readonly burstPos: Float32Array;
+  private readonly burstCol: Float32Array;
+  private readonly bursts: BurstParticle[] = [];
+  private readonly maxBursts: number;
+
+  private readonly splashRing: Mesh;
+  private splashRingLife = 0;
+
+  constructor(scene: Scene, rainCount: number, maxBursts: number) {
+    this.rainCount = rainCount;
+    this.maxBursts = maxBursts;
+
+    // 1. Rain streaks slanted slightly by forward speed
+    this.rainPos = new Float32Array(rainCount * 6);
+    for (let i = 0; i < rainCount; i++) {
+      this.resetRainDrop(i, true);
+    }
+    const rainGeo = new BufferGeometry();
+    rainGeo.setAttribute('position', new BufferAttribute(this.rainPos, 3));
+    const rainMat = new LineBasicMaterial({
+      color: 0xaec4db,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    this.rainLines = new LineSegments(rainGeo, rainMat);
+    this.rainLines.frustumCulled = false;
+    scene.add(this.rainLines);
+
+    // 2. Dynamic splash / spark / sweat burst points
+    this.burstPos = new Float32Array(maxBursts * 3);
+    this.burstCol = new Float32Array(maxBursts * 3);
+    const bGeo = new BufferGeometry();
+    bGeo.setAttribute('position', new BufferAttribute(this.burstPos, 3));
+    bGeo.setAttribute('color', new BufferAttribute(this.burstCol, 3));
+    const bMat = new PointsMaterial({
+      size: 0.34,
+      map: createSoftDotTexture(),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.78,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.burstPoints = new Points(bGeo, bMat);
+    this.burstPoints.frustumCulled = false;
+    scene.add(this.burstPoints);
+
+    // 3. Delicate soft-alpha water ripple ring on asphalt for the belly-flop splash!
+    const ringGeo = new RingGeometry(0.1, 1.0, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new MeshBasicMaterial({
+      map: createRippleRingTexture(),
+      color: 0xdff2ff,
+      transparent: true,
+      opacity: 0,
+      side: DoubleSide,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    });
+    this.splashRing = new Mesh(ringGeo, ringMat);
+    this.splashRing.position.y = 0.03;
+    scene.add(this.splashRing);
+  }
+
+  private resetRainDrop(i: number, randomY: boolean): void {
+    const x = (Math.random() - 0.5) * 32;
+    const y = randomY ? Math.random() * 18 : 16 + Math.random() * 4;
+    const z = -65 + Math.random() * 76;
+    const len = 0.75 + Math.random() * 0.65;
+    const idx = i * 6;
+    this.rainPos[idx] = x;
+    this.rainPos[idx + 1] = y;
+    this.rainPos[idx + 2] = z;
+    this.rainPos[idx + 3] = x + 0.04;
+    this.rainPos[idx + 4] = y - len;
+    this.rainPos[idx + 5] = z + 0.45;
+  }
+
+  emitSplash(x: number, y: number, z: number, count: number, power = 1.0, showRing = false): void {
+    for (let i = 0; i < count; i++) {
+      if (this.bursts.length >= this.maxBursts) break;
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (1.6 + Math.random() * 4.8) * power;
+      this.bursts.push({
+        x: x + (Math.random() - 0.5) * 0.5,
+        y: y + 0.08,
+        z: z + (Math.random() - 0.5) * 0.4,
+        vx: Math.cos(ang) * spd,
+        vy: (2.2 + Math.random() * 5.2) * power,
+        vz: Math.sin(ang) * spd + 3.2,
+        r: 0.72, g: 0.88, b: 1.0,
+        life: 0, maxLife: 0.35 + Math.random() * 0.42,
+        gravity: 15.5,
+      });
+    }
+    if (showRing) {
+      this.splashRing.position.set(x, 0.035, z);
+      this.splashRing.scale.setScalar(1);
+      this.splashRingLife = 0.62;
+    }
+  }
+
+  emitSparks(x: number, y: number, z: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      if (this.bursts.length >= this.maxBursts) break;
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.8 + Math.random() * 6.5;
+      this.bursts.push({
+        x, y, z,
+        vx: Math.cos(ang) * spd,
+        vy: 1.8 + Math.random() * 4.8,
+        vz: Math.sin(ang) * spd + 4.5,
+        r: 1.0, g: 0.65 + Math.random() * 0.3, b: 0.16,
+        life: 0, maxLife: 0.25 + Math.random() * 0.35,
+        gravity: 18.0,
+      });
+    }
+  }
+
+  emitSweat(x: number, y: number, z: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      if (this.bursts.length >= this.maxBursts) break;
+      this.bursts.push({
+        x: x + (Math.random() - 0.5) * 0.55,
+        y: y + 0.3 + Math.random() * 0.25,
+        z: z + (Math.random() - 0.5) * 0.4,
+        vx: (Math.random() - 0.5) * 3.8,
+        vy: 1.6 + Math.random() * 3.0,
+        vz: 4.5 + Math.random() * 3.5,
+        r: 1.0, g: 0.58, b: 0.78,
+        life: 0, maxLife: 0.3 + Math.random() * 0.25,
+        gravity: 13.0,
+      });
+    }
+  }
+
+  update(dt: number, speed: number): void {
+    // Update falling rain streaks
+    const fallSpeed = 24.0;
+    const zPush = speed * 0.65;
+    for (let i = 0; i < this.rainCount; i++) {
+      const idx = i * 6;
+      this.rainPos[idx + 1] -= fallSpeed * dt;
+      this.rainPos[idx + 4] -= fallSpeed * dt;
+      this.rainPos[idx + 2] += zPush * dt;
+      this.rainPos[idx + 5] += zPush * dt;
+      if (this.rainPos[idx + 1] < 0 || this.rainPos[idx + 2] > 12) {
+        this.resetRainDrop(i, false);
+      }
+    }
+    this.rainLines.geometry.attributes.position.needsUpdate = true;
+
+    // Update burst particles
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const p = this.bursts[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.bursts.splice(i, 1);
+        continue;
+      }
+      p.vy -= p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += (p.vz + speed * 0.35) * dt;
+      if (p.y < 0.02) {
+        p.y = 0.02;
+        p.vy *= -0.2;
+      }
+    }
+
+    for (let i = 0; i < this.maxBursts; i++) {
+      const pi = i * 3;
+      if (i < this.bursts.length) {
+        const p = this.bursts[i];
+        const fade = 1 - p.life / p.maxLife;
+        this.burstPos[pi] = p.x;
+        this.burstPos[pi + 1] = p.y;
+        this.burstPos[pi + 2] = p.z;
+        this.burstCol[pi] = p.r * fade;
+        this.burstCol[pi + 1] = p.g * fade;
+        this.burstCol[pi + 2] = p.b * fade;
+      } else {
+        this.burstPos[pi + 1] = -999;
+      }
+    }
+    this.burstPoints.geometry.attributes.position.needsUpdate = true;
+    this.burstPoints.geometry.attributes.color.needsUpdate = true;
+
+    // Update puddle splash ring
+    if (this.splashRingLife > 0) {
+      this.splashRingLife -= dt;
+      const p = 1 - Math.max(0, this.splashRingLife / 0.62);
+      this.splashRing.scale.setScalar(0.9 + p * 3.8);
+      (this.splashRing.material as MeshBasicMaterial).opacity = (1 - p) * 0.42;
+    } else {
+      (this.splashRing.material as MeshBasicMaterial).opacity = 0;
+    }
+  }
+
+  clearBursts(): void {
+    this.bursts.length = 0;
+    this.splashRingLife = 0;
+    (this.splashRing.material as MeshBasicMaterial).opacity = 0;
+  }
+}

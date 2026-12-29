@@ -1,0 +1,19 @@
+{
+  "migrated_version": "3.0.0",
+  "finalized": false,
+  "appliedAt": "2026-12-29T08:40:37.569Z",
+  "log": [
+    {
+      "action": "skipped:missing",
+      "from": "/home/liz/dev/game/pig-highway/.unipi/config/compactor.json"
+    },
+    {
+      "action": "skipped:missing",
+      "from": "/home/liz/dev/game/pig-highway/.unipi/fusion-preset.json"
+    },
+    {
+      "action": "skipped:missing",
+      "from": "/home/liz/dev/game/pig-highway/.unipi/config/background-tasks.json"
+    }
+  ]
+}
