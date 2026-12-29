@@ -19,17 +19,34 @@ import {
 } from 'three';
 
 function createSoftDotTexture(): CanvasTexture {
+  // Organic multi-puff wispy spray mist texture (zero ping-pong circles!)
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = 128;
+  c.height = 128;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-  grad.addColorStop(0.32, 'rgba(255,255,255,0.72)');
-  grad.addColorStop(0.7, 'rgba(255,255,255,0.18)');
-  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 65; i++) {
+    const a = (i * 2.399) % (Math.PI * 2);
+    const rad = Math.pow((i * 0.37) % 1, 0.78) * 34;
+    const px = 64 + Math.cos(a) * rad;
+    const py = 64 + Math.sin(a) * rad;
+    const pr = 12 + (i % 16);
+    const alpha = 0.055 * (1 - rad / 52);
+    const g = ctx.createRadialGradient(px, py, 0, px, py, pr);
+    g.addColorStop(0, `rgba(255,255,255,${alpha})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+  }
+  ctx.globalCompositeOperation = 'multiply';
+  const mask = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+  mask.addColorStop(0, '#fff');
+  mask.addColorStop(0.55, '#888');
+  mask.addColorStop(1, '#000');
+  ctx.fillStyle = mask;
+  ctx.fillRect(0, 0, 128, 128);
   const tex = new CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;

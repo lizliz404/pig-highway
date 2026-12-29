@@ -6,7 +6,7 @@
  * - Zero frosted-glass HTML pills! Pure bare outlined road-sign HUD (< 4% screen occlusion).
  */
 import {
-  ACESFilmicToneMapping,
+  AgXToneMapping,
   DirectionalLight,
   FogExp2,
   HemisphereLight,
@@ -112,7 +112,7 @@ const renderer = new WebGLRenderer({
 renderer.setPixelRatio(quality.pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
-renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMapping = AgXToneMapping;
 renderer.toneMappingExposure = activeWeather.exposure;
 renderer.shadowMap.enabled = quality.tier !== 'low';
 renderer.localClippingEnabled = false;
@@ -644,6 +644,7 @@ function updateTraffic(dt: number): void {
 
 function updateRoadLights(): void {
   road.clearLights();
+  road.clearTireWakes();
   let idx = 0;
 
   if (game.truckZ < 68 && game.truckZ > -30) {
@@ -658,12 +659,18 @@ function updateRoadLights(): void {
   }
   nearLightScratch.sort((a, b) => Math.abs(a.z) - Math.abs(b.z));
 
+  let wakeIdx = 0;
   for (let i = 0; i < nearLightScratch.length && idx < 8; i++) {
     const o = nearLightScratch[i];
     road.setLight(
       idx++, o.x, o.kind === 'semi' ? 1.55 : 0.85, o.z + o.headlightZ,
       o.lightIntensity, o.lightColor[0], o.lightColor[1], o.lightColor[2],
     );
+    // Feed oncoming moving vehicles into wet-road dry tire-track wake shader!
+    if (o.ownSpeed > 0 && wakeIdx < 8) {
+      const halfTrack = o.kind === 'semi' ? 1.18 : o.kind === 'van' ? 1.04 : 0.92;
+      road.setTireWake(wakeIdx++, o.x, o.z, halfTrack);
+    }
   }
 
   const lamps = roadside.getNearestStreetlights(12 - idx);

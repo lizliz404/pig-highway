@@ -1,6 +1,9 @@
 /**
- * Dynamic Weather-Aware Sky Dome + Volumetric fBM Clouds + PMREMGenerator IBL (`src/world/sky.ts`).
- * Seamlessly swaps between Storm, Wet Twilight, Blazing Sunny Day, and Foggy Dawn!
+ * 3D Domain-Warped 7-Octave fBM Sky Dome + Town-Light Under-Haze + Cached PMREM IBL (`src/world/sky.ts`).
+ * Original TypeScript/GLSL inspired by optical twilight/storm rendering:
+ * - True 3D domain-warped multi-octave clouds with sunlit/westward edges & heavy storm bellies
+ * - Warm sodium town-glow lighting the low overcast haze from below
+ * - Supports all 4 swappable weather presets (`twilight`, `storm`, `sunny`, `fog`) + lightning flash
  */
 import {
   BackSide,
@@ -18,7 +21,7 @@ import type { WeatherPreset } from './weather';
 export class TwilightSky {
   readonly mesh: Mesh;
   readonly material: ShaderMaterial;
-  readonly sunDir = new Vector3(0.08, 0.14, -1.0).normalize();
+  readonly sunDir = new Vector3(-0.35, 0.14, -1.0).normalize();
   private pmrem: PMREMGenerator;
   private readonly envCache = new Map<string, ReturnType<PMREMGenerator['fromScene']>>();
 
@@ -40,7 +43,7 @@ export class TwilightSky {
         uCloudCoverage: { value: initialPreset.cloudCoverage },
         uCloudDark: { value: new Vector3(...initialPreset.cloudDarkColor) },
         uCloudLit: { value: new Vector3(...initialPreset.cloudLitColor) },
-        uRoseBand: { value: initialPreset.roseBandStrength },
+        uTownHaze: { value: new Vector3(0.22, 0.10, 0.035) },
         uLightning: { value: 0.0 },
       },
       vertexShader: /* glsl */ `
@@ -60,78 +63,86 @@ export class TwilightSky {
         uniform float uCloudCoverage;
         uniform vec3 uCloudDark;
         uniform vec3 uCloudLit;
-        uniform float uRoseBand;
+        uniform vec3 uTownHaze;
         uniform float uLightning;
         varying vec3 vDir;
 
-        float hash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        float h31(vec3 p) {
+          p = fract(p * 0.3183099 + 0.1);
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
         }
 
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
+        float n3(vec3 x) {
+          vec3 i = floor(x);
+          vec3 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
           return mix(
-            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-            u.y
+            mix(
+              mix(h31(i), h31(i + vec3(1.0, 0.0, 0.0)), f.x),
+              mix(h31(i + vec3(0.0, 1.0, 0.0)), h31(i + vec3(1.0, 1.0, 0.0)), f.x),
+              f.y
+            ),
+            mix(
+              mix(h31(i + vec3(0.0, 0.0, 1.0)), h31(i + vec3(1.0, 0.0, 1.0)), f.x),
+              mix(h31(i + vec3(0.0, 1.0, 1.0)), h31(i + vec3(1.0, 1.0, 1.0)), f.x),
+              f.y
+            ),
+            f.z
           );
         }
 
-        float fbm(vec2 p) {
-          float v = 0.0;
-          float a = 0.5;
-          mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
-          for (int i = 0; i < 5; i++) {
-            v += a * noise(p);
-            p = m * p * 2.03;
-            a *= 0.5;
+        // 7-octave domain-warped 3D fBM for deep volumetric storm decks!
+        float fb7(vec3 p) {
+          float acc = 0.0;
+          float amp = 0.5;
+          for (int i = 0; i < 7; i++) {
+            acc += amp * n3(p);
+            p = p * 2.03 + vec3(1.7, 9.2, 3.1);
+            amp *= 0.5;
           }
-          return v;
+          return acc;
         }
 
         void main() {
           vec3 d = normalize(vDir);
-          float h = clamp(d.y, 0.0, 1.0);
+          float h = max(d.y, 0.0);
+          vec2 sunXZ = normalize(uSunDir.xz + vec2(1e-5));
+          float west = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), sunXZ);
 
-          vec3 col = mix(uHorizon, uMidSky, smoothstep(0.0, 0.30, h));
-          col = mix(col, uZenith, smoothstep(0.24, 0.88, h));
+          // Rich blue-hour clear sky gradient + subtle horizon glow
+          vec3 clearSky = mix(uHorizon, uMidSky, smoothstep(0.0, 0.34, h));
+          clearSky = mix(clearSky, uZenith, smoothstep(0.22, 0.88, h));
+          clearSky *= mix(0.62, 1.18, west * west);
+          clearSky += uAmberGlow * exp(-h * 13.0) * pow(west, 4.5) * 0.55;
 
-          float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-          float horizonBand = exp(-abs(d.y - 0.06) * 9.0);
-          col += uAmberGlow * (pow(sunDot, 5.0) * 0.42 + pow(sunDot, 28.0) * 0.92) * (0.4 + 0.6 * horizonBand);
+          // 3D domain-warped storm-cloud ceiling with directional self-shadowing edges!
+          float drift = uTime * 0.008;
+          vec3 p = vec3(d.x, 0.0, d.z) / (h + 0.16) * 1.12 + vec3(4.3 + drift, 0.0, 1.7 + drift * 1.4);
+          vec3 warp = vec3(fb7(p * 0.85 + 3.0), fb7(p * 0.85 + 11.0), 0.0);
+          float n = fb7(p * vec3(0.75, 1.0, 1.25) + warp * 1.65);
+          float nEdge = fb7(p * vec3(0.75, 1.0, 1.25) + warp * 1.65 + vec3(0.13, 0.0, 0.05));
 
-          // Optional twilight rose band
-          if (uRoseBand > 0.01) {
-            float rose = exp(-abs(d.y - 0.16) * 10.0) * smoothstep(-0.4, 0.8, -d.z);
-            col += vec3(0.28, 0.11, 0.18) * rose * uRoseBand;
+          float lowEdge = mix(0.56, 0.34, uCloudCoverage);
+          float highEdge = mix(0.76, 0.52, uCloudCoverage);
+          float cov = smoothstep(lowEdge, highEdge, n);
+          float thick = smoothstep(lowEdge + 0.04, highEdge + 0.18, n);
+          float edgeLit = clamp((n - nEdge) * 5.0 + 0.5, 0.0, 1.0);
+
+          vec3 cloudCol = mix(uCloudLit, uCloudDark, thick) * mix(0.72, 1.32, edgeLit) * mix(0.65, 1.15, west);
+          cloudCol = mix(cloudCol, clearSky * 0.55, exp(-h * 14.0) * 0.48);
+          cloudCol += vec3(0.58, 0.72, 1.0) * uLightning * (0.35 + 0.65 * edgeLit);
+
+          vec3 col = mix(clearSky, cloudCol, cov * mix(0.95, 0.68, exp(-h * 9.0)));
+
+          // Sodium town lights warming the low mist from below!
+          col += uTownHaze * exp(-h * 7.8) * 0.72;
+          col += vec3(0.28, 0.38, 0.58) * uLightning * 0.32;
+
+          if (d.y < 0.0) {
+            col = mix(col, uHorizon * 0.18, smoothstep(0.0, -0.14, d.y));
           }
 
-          // Volumetric drifting cloud deck (sparse bright cumulus on Sunny, thick overcast on Storm/Fog!)
-          if (d.y > 0.01) {
-            vec2 cloudUv = d.xz / (d.y + 0.16) * 1.35;
-            vec2 drift = vec2(uTime * 0.008, uTime * 0.016);
-            float n1 = fbm(cloudUv + drift);
-            float n2 = fbm(cloudUv * 2.1 - drift * 0.7 + vec2(3.1, 1.7));
-            float lowEdge = mix(0.62, 0.24, uCloudCoverage);
-            float highEdge = mix(0.86, 0.68, uCloudCoverage);
-            float cloud = smoothstep(lowEdge, highEdge, n1 * 0.72 + n2 * 0.34);
-
-            float rim = smoothstep(lowEdge, highEdge + 0.1, n1) * (1.0 - smoothstep(0.55, 0.95, n2));
-            vec3 lit = mix(uCloudLit, uAmberGlow * 1.15, pow(sunDot, 3.0) * 0.55);
-            vec3 cloudCol = mix(uCloudDark, lit, rim * (0.45 + 0.55 * pow(sunDot, 1.5)));
-
-            // Lightning internal cloud flash
-            cloudCol += vec3(0.58, 0.72, 1.0) * uLightning * (0.4 + 0.6 * rim);
-
-            float cloudFade = smoothstep(0.01, 0.16, d.y);
-            col = mix(col, cloudCol, cloud * cloudFade * mix(0.65, 0.90, uCloudCoverage));
-          } else {
-            col = mix(col, uHorizon * 0.22, smoothstep(0.0, -0.18, d.y));
-          }
-
-          col += vec3(0.32, 0.42, 0.62) * uLightning * 0.35;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -140,7 +151,6 @@ export class TwilightSky {
     this.mesh = new Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
-
     this.applyWeather(scene, initialPreset);
   }
 
@@ -154,10 +164,19 @@ export class TwilightSky {
     this.material.uniforms.uCloudCoverage.value = preset.cloudCoverage;
     this.material.uniforms.uCloudDark.value.set(...preset.cloudDarkColor);
     this.material.uniforms.uCloudLit.value.set(...preset.cloudLitColor);
-    this.material.uniforms.uRoseBand.value = preset.roseBandStrength;
     this.material.uniforms.uLightning.value = 0.0;
 
-    // Cache PMREM environment maps per weather preset so WX cycling is instantaneous with zero hitch!
+    // Warm sodium town glow under-haze in wet dusk/storm/fog, neutral clear sky in sunny
+    if (preset.id === 'sunny') {
+      this.material.uniforms.uTownHaze.value.set(0.08, 0.10, 0.12);
+    } else if (preset.id === 'storm') {
+      this.material.uniforms.uTownHaze.value.set(0.16, 0.085, 0.032);
+    } else if (preset.id === 'fog') {
+      this.material.uniforms.uTownHaze.value.set(0.24, 0.19, 0.12);
+    } else {
+      this.material.uniforms.uTownHaze.value.set(0.24, 0.11, 0.038);
+    }
+
     let cached = this.envCache.get(preset.id);
     if (!cached) {
       const envScene = new Scene();
