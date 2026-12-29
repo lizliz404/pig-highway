@@ -44,11 +44,11 @@ export function detectQualityProfile(): QualityProfile {
       tier: 'medium',
       pixelRatio: Math.min(dpr, 1.5),
       enablePlanarReflection: true,
-      reflectionScale: 0.36,
-      enableBloom: true,
-      shadowMapSize: 1024,
-      rainCount: 650,
-      sprayMaxParticles: 420,
+      reflectionScale: 0.35,
+      enableBloom: false, // saves mobile GPU fill-rate per audit!
+      shadowMapSize: 512,
+      rainCount: 550,
+      sprayMaxParticles: 360,
     };
   }
 

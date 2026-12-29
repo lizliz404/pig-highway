@@ -3,25 +3,58 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1018" />
     <title>HIGHWAY PIG — Drop, Run, Lose Weight</title>
-    <meta name="description" content="Fall off a livestock truck onto a rain-slicked twilight highway at 140 kg. Dodge oncoming semis, burn weight every meter, and morph from chubby pig to shredded sprinter." />
-    <meta property="og:title" content="HIGHWAY PIG" />
-    <meta property="og:description" content="140 kg chubby pig falls off a livestock truck. Every meter burns weight. The slimmer you get, the faster you run." />
+    <meta name="description" content="Fall off a livestock truck onto a rain-slicked twilight highway at 140 kg. Dodge oncoming semis, burn weight every meter, and morph into a 52 kg Turbo Hog." />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <link rel="canonical" href="https://brainrush.run/pig-highway/" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <meta property="og:title" content="HIGHWAY PIG — 140 kg → 52 kg" />
+    <meta property="og:description" content="Fall off a livestock truck at 140 kg. Every meter burns weight. The slimmer you get, the faster you run." />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="./og.png" />
+    <meta property="og:url" content="https://brainrush.run/pig-highway/" />
+    <meta property="og:image" content="https://brainrush.run/pig-highway/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Chubby pink pig running wrong-way down a rain-slicked highway facing oncoming semi headlights" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="HIGHWAY PIG" />
-    <meta name="twitter:description" content="Fall off the truck at 140 kg. Run to get shredded." />
-    <meta name="twitter:image" content="./og.png" />
+    <meta name="twitter:title" content="HIGHWAY PIG — Drop &amp; Run" />
+    <meta name="twitter:description" content="Fall off the livestock truck at 140 kg. Run to get shredded." />
+    <meta name="twitter:image" content="https://brainrush.run/pig-highway/og.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": ["VideoGame", "WebApplication"],
+        "name": "HIGHWAY PIG",
+        "alternateName": "掉猪高速路",
+        "url": "https://brainrush.run/pig-highway/",
+        "image": "https://brainrush.run/pig-highway/og.png",
+        "description": "Zero-asset 3D WebGL2 survival runner where a 140 kg pig falls off a livestock truck and burns weight every meter to become a nimble 52 kg sprinter.",
+        "genre": ["Endless runner", "Arcade"],
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires WebGL 2",
+        "gamePlatform": ["Web browser", "Mobile browser"],
+        "playMode": "SinglePlayer",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     <style>
       :root {
         --ink: #f7f4ec;
         --ink-dim: rgba(247, 244, 236, 0.72);
-        --amber: #ffb742;
+        --amber: #f5b836;
         --pink: #ff8fb4;
-        --green: #007d52;
-        --panel: rgba(12, 16, 22, 0.72);
-        --border: rgba(255, 255, 255, 0.16);
+        --mint: #7dffb3;
+        --green: #096342;
       }
 
       * {
@@ -54,7 +87,17 @@
         height: 100%;
       }
 
-      /* Title minimal CTA overlay (the hero title itself is diegetic 3D highway signs!) */
+      /* Screen-reader & SEO semantic heading */
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+      }
+
+      /* Title overlay (diegetic 3D highway sign is the hero logo!) */
       #title-overlay {
         position: fixed;
         inset: 0;
@@ -63,14 +106,19 @@
         flex-direction: column;
         align-items: center;
         justify-content: flex-end;
-        padding-bottom: max(4.5vh, 30px);
-        gap: 12px;
-        transition: opacity 0.35s ease, transform 0.35s ease;
+        padding: 0 16px max(88px, calc(env(safe-area-inset-bottom) + 76px));
+        gap: 10px;
+        transition: opacity 0.3s ease, transform 0.3s ease;
+        z-index: 12;
       }
 
       #title-overlay.hidden {
         opacity: 0;
-        transform: translateY(18px);
+        transform: translateY(16px);
+        pointer-events: none;
+      }
+
+      #title-overlay.hidden .start-btn {
         pointer-events: none;
       }
 
@@ -78,80 +126,96 @@
         pointer-events: auto;
         cursor: pointer;
         border: 2px solid rgba(255, 240, 200, 0.9);
-        background: linear-gradient(180deg, rgba(16, 108, 68, 0.92), rgba(10, 74, 46, 0.95));
+        background: linear-gradient(180deg, rgba(16, 108, 68, 0.95), rgba(8, 70, 43, 0.97));
         color: #fffef7;
         font-weight: 900;
         font-size: clamp(16px, 2.1vw, 22px);
         letter-spacing: 0.14em;
         text-transform: uppercase;
-        padding: 14px 36px;
+        padding: 15px 38px;
+        min-height: 52px;
         border-radius: 10px;
-        box-shadow: 0 10px 36px rgba(0, 0, 0, 0.55), 0 0 28px rgba(40, 210, 130, 0.25), inset 0 1px 0 rgba(255,255,255,0.35);
-        transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+        box-shadow: 0 10px 34px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+        transition: transform 0.14s ease, filter 0.14s ease;
       }
 
-      .start-btn:hover {
-        transform: translateY(-2px) scale(1.03);
-        filter: brightness(1.08);
-        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65), 0 0 38px rgba(255, 190, 90, 0.35);
+      .start-btn:hover { transform: translateY(-2px) scale(1.02); filter: brightness(1.08); }
+      .start-btn:active { transform: translateY(1px) scale(0.98); }
+
+      .btn-secondary {
+        pointer-events: auto;
+        cursor: pointer;
+        border: 1.5px solid rgba(255, 245, 225, 0.42);
+        background: rgba(14, 20, 28, 0.78);
+        color: var(--ink);
+        font-weight: 800;
+        font-size: 13px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        padding: 11px 22px;
+        min-height: 44px;
+        border-radius: 9px;
+        transition: background 0.14s ease, transform 0.12s ease;
       }
 
-      .start-btn:active {
-        transform: translateY(1px) scale(0.98);
-      }
+      .btn-secondary:hover { background: rgba(28, 38, 52, 0.92); transform: translateY(-1px); }
 
       .key-hint {
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.1em;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: rgba(255, 245, 225, 0.8);
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+        color: rgba(255, 245, 225, 0.86);
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+        text-align: center;
+        max-width: min(92vw, 560px);
+        line-height: 1.35;
       }
 
-      /* Ultra-clean in-game HUD */
+      /* Ultra-clean in-game HUD strip */
       #hud {
         position: fixed;
-        top: max(16px, env(safe-area-inset-top));
-        left: 0;
-        right: 0;
+        top: max(14px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%) translateY(-10px);
         display: flex;
-        justify-content: center;
-        align-items: flex-start;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
         pointer-events: none;
         opacity: 0;
-        transform: translateY(-10px);
-        transition: opacity 0.35s ease, transform 0.35s ease;
+        transition: opacity 0.3s ease, transform 0.3s ease;
+        z-index: 15;
       }
 
       #hud.visible {
         opacity: 1;
-        transform: translateY(0);
+        transform: translateX(-50%) translateY(0);
       }
 
       .hud-strip {
         display: flex;
         align-items: center;
-        gap: clamp(18px, 3vw, 34px);
-        padding: 9px 24px;
+        gap: clamp(14px, 3vw, 32px);
+        padding: 8px clamp(16px, 3vw, 24px);
         border-radius: 999px;
-        background: rgba(10, 14, 20, 0.56);
+        background: rgba(10, 14, 20, 0.62);
         backdrop-filter: blur(8px);
         border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.44);
       }
 
       .hud-stat {
         display: flex;
         flex-direction: column;
         align-items: center;
-        min-width: 70px;
+        min-width: 56px;
       }
 
       .hud-label {
-        font-size: 10px;
+        font-size: 9px;
         font-weight: 700;
-        letter-spacing: 0.16em;
+        letter-spacing: 0.15em;
         color: var(--ink-dim);
         text-transform: uppercase;
         line-height: 1.1;
@@ -160,30 +224,19 @@
       .hud-val {
         font-variant-numeric: tabular-nums;
         font-weight: 900;
-        font-size: clamp(20px, 2.6vw, 28px);
-        line-height: 1.1;
-        letter-spacing: 0.01em;
+        font-size: clamp(18px, 2.5vw, 26px);
+        line-height: 1.12;
         text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
       }
 
-      #hud-weight {
-        color: var(--pink);
-        transition: color 0.3s ease;
-      }
+      #hud-weight { color: var(--pink); transition: color 0.3s ease; }
+      #hud-weight.lean { color: var(--mint); }
+      #hud-close { color: var(--amber); }
 
-      #hud-weight.lean {
-        color: #7dffb3;
-      }
-
-      #hud-close {
-        color: var(--amber);
-      }
-
-      /* Weight progress micro-bar inside HUD */
       .hud-weight-bar {
-        width: 68px;
+        width: 60px;
         height: 4px;
-        margin-top: 3px;
+        margin-top: 2px;
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.16);
         overflow: hidden;
@@ -197,80 +250,187 @@
         transition: transform 0.1s linear;
       }
 
-      /* Close-call floating callout */
+      /* Tier badge: sits top-left on desktop, folded cleanly under HUD pill on mobile portrait! */
+      #tier-badge {
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: rgba(12, 16, 22, 0.52);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: rgba(255, 245, 225, 0.85);
+        white-space: nowrap;
+      }
+
+      @media (min-width: 780px) {
+        #tier-badge {
+          pointer-events: none;
+          opacity: 0;
+          transition: opacity 0.3s ease;
+        }
+        #tier-badge.visible { opacity: 1; }
+      }
+
+      @media (max-width: 779px) {
+        #hud {
+          top: max(12px, env(safe-area-inset-top));
+          left: max(12px, env(safe-area-inset-left));
+          transform: translateY(-10px);
+          align-items: flex-start;
+        }
+        #hud.visible {
+          transform: translateY(0);
+        }
+        .hud-strip {
+          gap: 14px;
+          padding: 7px 14px;
+        }
+        .hud-stat { min-width: 48px; }
+        #tier-badge {
+          font-size: 9px;
+          padding: 3px 8px;
+          margin-left: 6px;
+          display: none;
+        }
+        #tier-badge.visible { display: inline-block; }
+        .icon-btn, #btn-pause {
+          min-height: 48px;
+          min-width: 48px;
+          padding: 0 13px;
+        }
+        .start-btn { min-height: 54px; }
+        #title-overlay {
+          padding-bottom: max(98px, calc(env(safe-area-inset-bottom) + 84px));
+        }
+      }
+
+      /* Top-right Pause button (Active Run only) */
+      #btn-pause {
+        position: fixed;
+        top: max(14px, env(safe-area-inset-top));
+        right: max(14px, env(safe-area-inset-right));
+        cursor: pointer;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(12, 16, 22, 0.62);
+        backdrop-filter: blur(8px);
+        color: var(--ink);
+        font-weight: 900;
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        min-width: 40px;
+        min-height: 40px;
+        border-radius: 10px;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 25;
+      }
+
+      #btn-pause.visible { display: inline-flex; }
+
+      /* Close-call floating toast */
       #callout {
         position: fixed;
-        top: 22%;
+        top: 23%;
         left: 50%;
         transform: translate(-50%, -50%) scale(0.85);
         font-weight: 900;
         font-style: italic;
-        font-size: clamp(22px, 3.6vw, 38px);
-        letter-spacing: 0.06em;
+        font-size: clamp(19px, 3.6vw, 34px);
+        letter-spacing: 0.05em;
         color: #ffd369;
-        text-shadow: 0 3px 0 rgba(120, 48, 0, 0.9), 0 0 26px rgba(255, 175, 45, 0.8);
+        text-shadow: 0 3px 0 rgba(110, 42, 0, 0.9), 0 0 24px rgba(255, 175, 45, 0.72);
         pointer-events: none;
         opacity: 0;
         transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.2, 1.35, 0.35, 1);
         white-space: nowrap;
+        z-index: 16;
       }
 
       #callout.show {
         opacity: 1;
-        transform: translate(-50%, -50%) scale(1.06);
+        transform: translate(-50%, -50%) scale(1.04);
       }
 
-      /* Corner minimal icon buttons */
+      /* Corner minimal icon buttons — above Game Over modal (z: 40), hidden on mobile Active Run per IA.md! */
       #corner-controls {
         position: fixed;
-        bottom: max(16px, env(safe-area-inset-bottom));
-        right: max(16px, env(safe-area-inset-right));
+        bottom: max(14px, env(safe-area-inset-bottom));
+        right: max(14px, env(safe-area-inset-right));
         display: flex;
         gap: 8px;
-        z-index: 20;
+        z-index: 40;
       }
 
       .icon-btn {
         cursor: pointer;
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        background: rgba(12, 16, 22, 0.56);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(12, 16, 22, 0.68);
         backdrop-filter: blur(8px);
-        color: rgba(255, 248, 232, 0.88);
+        color: rgba(255, 248, 232, 0.92);
         font-size: 11px;
         font-weight: 800;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        padding: 8px 12px;
-        border-radius: 8px;
+        padding: 0 13px;
+        min-height: 38px;
+        min-width: 44px;
+        border-radius: 9px;
         transition: background 0.15s ease, transform 0.12s ease;
       }
 
-      .icon-btn:hover {
-        background: rgba(28, 36, 48, 0.82);
-        transform: translateY(-1px);
+      .icon-btn:hover { background: rgba(28, 36, 48, 0.9); transform: translateY(-1px); }
+
+      @media (pointer: coarse), (max-width: 779px) {
+        .icon-btn, #btn-pause {
+          min-height: 48px;
+          min-width: 48px;
+          padding: 0 14px;
+          font-size: 11px;
+        }
+        .start-btn { min-height: 54px; }
+        #title-overlay {
+          padding-bottom: max(98px, calc(env(safe-area-inset-bottom) + 84px));
+        }
       }
 
-      /* Subtle speed-stage badge (top-right) */
-      #tier-badge {
+      /* Per IA.md: keep WX out of Active Run, and hide entire bottom bar during Mobile Active Run! */
+      body.state-playing #btn-weather { display: none; }
+      @media (max-width: 779px) {
+        body.state-playing #corner-controls,
+        body.state-intro #corner-controls {
+          display: none;
+        }
+      }
+
+      /* Pause overlay sheet */
+      #pause-overlay {
         position: fixed;
-        top: max(18px, env(safe-area-inset-top));
-        left: max(18px, env(safe-area-inset-left));
-        padding: 5px 10px;
-        border-radius: 6px;
-        background: rgba(12, 16, 22, 0.45);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-        color: var(--ink-dim);
-        pointer-events: none;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(8, 12, 18, 0.68);
+        backdrop-filter: blur(5px);
         opacity: 0;
-        transition: opacity 0.3s ease;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+        z-index: 35;
       }
 
-      #tier-badge.visible {
+      #pause-overlay.visible {
         opacity: 1;
+        pointer-events: auto;
+      }
+
+      .pause-toggles {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin: 14px 0 18px;
       }
 
       /* Game Over highway-sign modal */
@@ -284,8 +444,9 @@
         backdrop-filter: blur(4px);
         opacity: 0;
         pointer-events: none;
-        transition: opacity 0.3s ease;
+        transition: opacity 0.25s ease;
         z-index: 30;
+        padding: 16px;
       }
 
       #gameover.visible {
@@ -296,8 +457,8 @@
       .go-card {
         width: min(92vw, 430px);
         border-radius: 14px;
-        padding: 26px 26px 22px;
-        background: linear-gradient(180deg, rgba(14, 62, 42, 0.94), rgba(11, 24, 22, 0.96));
+        padding: 24px 24px 20px;
+        background: linear-gradient(180deg, rgba(12, 60, 40, 0.95), rgba(10, 22, 20, 0.97));
         border: 2.5px solid rgba(245, 245, 232, 0.88);
         box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 0 4px rgba(10, 14, 20, 0.55);
         text-align: center;
@@ -307,35 +468,35 @@
         display: inline-block;
         font-size: 11px;
         font-weight: 900;
-        letter-spacing: 0.18em;
+        letter-spacing: 0.16em;
         color: #161616;
-        background: #ffb742;
+        background: var(--amber);
         padding: 3px 10px;
         border-radius: 4px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
       }
 
       .go-title {
-        font-size: clamp(28px, 5vw, 38px);
+        font-size: clamp(26px, 5vw, 36px);
         font-weight: 900;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.03em;
         line-height: 1.05;
-        margin-bottom: 18px;
+        margin-bottom: 16px;
         text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
       }
 
       .go-grid {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
-        gap: 10px;
-        margin-bottom: 20px;
+        gap: 9px;
+        margin-bottom: 16px;
       }
 
       .go-cell {
         background: rgba(0, 0, 0, 0.28);
         border: 1px solid rgba(255, 255, 255, 0.12);
         border-radius: 9px;
-        padding: 10px 8px;
+        padding: 9px 8px;
       }
 
       .go-cell-label {
@@ -348,14 +509,27 @@
 
       .go-cell-val {
         font-variant-numeric: tabular-nums;
-        font-size: 22px;
+        font-size: 21px;
         font-weight: 900;
         margin-top: 2px;
       }
 
       .go-cell-val.pink { color: var(--pink); }
       .go-cell-val.amber { color: var(--amber); }
-      .go-cell-val.mint { color: #7dffb3; }
+      .go-cell-val.mint { color: var(--mint); }
+
+      .go-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .go-row {
+        display: flex;
+        gap: 9px;
+      }
+
+      .go-row > button { flex: 1; }
 
       .go-sub {
         margin-top: 10px;
@@ -365,22 +539,20 @@
         text-transform: uppercase;
       }
 
-      /* Intro skip / drop vignette flash */
       #flash {
         position: fixed;
         inset: 0;
         pointer-events: none;
-        background: radial-gradient(circle at 50% 60%, rgba(255, 232, 198, 0.45), rgba(255, 110, 80, 0.18));
+        background: radial-gradient(circle at 50% 60%, rgba(255, 232, 198, 0.42), rgba(255, 110, 80, 0.16));
         opacity: 0;
-        transition: opacity 0.28s ease;
-        z-index: 15;
+        transition: opacity 0.24s ease;
+        z-index: 14;
       }
     </style>
   </head>
-  <body>
+  <body class="state-title">
+    <h1 class="sr-only">HIGHWAY PIG — 3D Wet-Asphalt Survival Runner (140 kg to 52 kg)</h1>
     <div id="app"></div>
-
-    <div id="tier-badge">140 KG · HEAVY</div>
 
     <div id="hud">
       <div class="hud-strip">
@@ -398,14 +570,36 @@
           <span class="hud-val" id="hud-close">0</span>
         </div>
       </div>
+      <div id="tier-badge">140 KG · HEAVY BOAR · HOP</div>
     </div>
+
+    <button id="btn-pause" type="button" aria-label="Pause game">II</button>
 
     <div id="callout">CLOSE +5</div>
     <div id="flash"></div>
 
     <div id="title-overlay">
       <button class="start-btn" id="btn-start" type="button">DROP &amp; RUN</button>
-      <div class="key-hint">A/D Lanes · Space/↑ Hop · S Belly-Slide · W Weather · V Cam</div>
+      <div class="key-hint" id="title-hint">A/D Lanes · Space/↑ Hop · S Slide · W Weather · V Cam</div>
+    </div>
+
+    <div id="pause-overlay">
+      <div class="go-card">
+        <div class="go-tag">PAUSED</div>
+        <div class="go-title" id="pause-stats">0 m · 140 kg</div>
+        <div class="pause-toggles">
+          <button class="icon-btn" id="p-wx" type="button">WX: TWILIGHT</button>
+          <button class="icon-btn" id="p-cam" type="button">CAM: 3P</button>
+          <button class="icon-btn" id="p-sfx" type="button">SFX: ON</button>
+        </div>
+        <div class="go-actions">
+          <button class="start-btn" id="btn-resume" type="button" style="width:100%;">RESUME</button>
+          <div class="go-row">
+            <button class="btn-secondary" id="btn-pause-restart" type="button">RESTART</button>
+            <button class="btn-secondary" id="btn-pause-title" type="button">TITLE</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="gameover">
@@ -430,8 +624,14 @@
             <div class="go-cell-val pink" id="go-lightest">140 kg</div>
           </div>
         </div>
-        <button class="start-btn" id="btn-retry" type="button" style="width:100%;">DROP AGAIN</button>
-        <div class="go-sub">Space / Enter to restart · V to toggle snout cam</div>
+        <div class="go-actions">
+          <button class="start-btn" id="btn-retry" type="button" style="width:100%;">DROP AGAIN</button>
+          <div class="go-row">
+            <button class="btn-secondary" id="btn-share" type="button">SHARE ON X</button>
+            <button class="btn-secondary" id="btn-go-title" type="button">TITLE</button>
+          </div>
+        </div>
+        <div class="go-sub" id="go-sub">Space / Enter to restart · W weather · V snout cam</div>
       </div>
     </div>
 

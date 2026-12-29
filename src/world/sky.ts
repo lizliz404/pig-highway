@@ -20,11 +20,10 @@ export class TwilightSky {
   readonly material: ShaderMaterial;
   readonly sunDir = new Vector3(0.08, 0.14, -1.0).normalize();
   private pmrem: PMREMGenerator;
-  private envRT: ReturnType<PMREMGenerator['fromScene']> | null = null;
+  private readonly envCache = new Map<string, ReturnType<PMREMGenerator['fromScene']>>();
 
   constructor(scene: Scene, renderer: WebGLRenderer, initialPreset: WeatherPreset) {
     this.pmrem = new PMREMGenerator(renderer);
-    this.pmrem.compileEquirectangularShader();
 
     const geo = new SphereGeometry(380, 48, 28);
     this.material = new ShaderMaterial({
@@ -158,16 +157,19 @@ export class TwilightSky {
     this.material.uniforms.uRoseBand.value = preset.roseBandStrength;
     this.material.uniforms.uLightning.value = 0.0;
 
-    // Re-bake PMREM environment map for chrome, windshields & wet pig clearcoat
-    if (this.envRT) this.envRT.dispose();
-    const envScene = new Scene();
-    const envGeo = new SphereGeometry(12, 24, 16);
-    const envMesh = new Mesh(envGeo, this.material);
-    envScene.add(envMesh);
-    this.envRT = this.pmrem.fromScene(envScene, 0.03);
-    scene.environment = this.envRT.texture;
+    // Cache PMREM environment maps per weather preset so WX cycling is instantaneous with zero hitch!
+    let cached = this.envCache.get(preset.id);
+    if (!cached) {
+      const envScene = new Scene();
+      const envGeo = new SphereGeometry(12, 24, 16);
+      const envMesh = new Mesh(envGeo, this.material);
+      envScene.add(envMesh);
+      cached = this.pmrem.fromScene(envScene, 0.03);
+      this.envCache.set(preset.id, cached);
+      envGeo.dispose();
+    }
+    scene.environment = cached.texture;
     scene.environmentIntensity = preset.envIntensity;
-    envGeo.dispose();
   }
 
   setLightning(amount: number): void {

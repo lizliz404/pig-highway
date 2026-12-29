@@ -46,6 +46,7 @@ export interface WeatherPreset {
   // Post-processing selective bloom
   bloomStrength: number;
   bloomThreshold: number;
+  beamOpacity: number; // volumetric headlight cone opacity (0.0 in bright sunny day!)
 
   // Particles & weather events
   precipMode: 'rain' | 'dust' | 'mist';
@@ -90,6 +91,7 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     puddleThreshold: 0.45,
     bloomStrength: 0.20,
     bloomThreshold: 1.32,
+    beamOpacity: 0.044,
     precipMode: 'rain',
     rainOpacity: 0.28,
     rainWindX: 0.22,
@@ -129,6 +131,7 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     puddleThreshold: 0.30,
     bloomStrength: 0.26,
     bloomThreshold: 1.18,
+    beamOpacity: 0.068,
     precipMode: 'rain',
     rainOpacity: 0.46,
     rainWindX: 2.35,
@@ -168,6 +171,7 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     puddleThreshold: 0.92,
     bloomStrength: 0.12,
     bloomThreshold: 1.65,
+    beamOpacity: 0.0, // zero glowing headlight triangles at bright noon!
     precipMode: 'dust',
     rainOpacity: 0.28,
     rainWindX: 0.65,
@@ -207,6 +211,7 @@ export const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
     puddleThreshold: 0.62,
     bloomStrength: 0.24,
     bloomThreshold: 1.15,
+    beamOpacity: 0.068,
     precipMode: 'mist',
     rainOpacity: 0.16,
     rainWindX: 0.45,

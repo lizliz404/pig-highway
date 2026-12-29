@@ -1,16 +1,23 @@
 /**
- * Highway Roadside Architecture (`src/world/roadside.ts`).
- * Guardrails, warm sodium cobra-head streetlights, steel overhead gantry bridges,
- * comedic backlit billboards, and distant twilight tree/hill embankments.
+ * Gritty Highway Roadside Architecture (`src/world/roadside.ts`).
+ * V2 Overhaul:
+ * - ZERO ConeGeometry triangle pine trees!
+ * - Weathered concrete Jersey barriers (sculpted chamfered ExtrudeGeometry profile)
+ * - Wet metallic W-beam guardrails + glowing reflector posts
+ * - Overhead concrete motorway overpass bridges with warm sodium under-bridge lights
+ * - Textured steel truss gantries (no blank green rectangles!)
+ * - Soft layered distant horizon ridges & organic treeline silhouettes (both +Z Title & -Z Play!)
+ * - Comedic backlit roadside billboards
  */
 import {
   BoxGeometry,
-  ConeGeometry,
   CylinderGeometry,
+  ExtrudeGeometry,
   Group,
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
+  Shape,
   type Scene,
 } from 'three';
 import {
@@ -21,7 +28,11 @@ import {
   STREETLIGHT_COUNT,
   STREETLIGHT_SPACING,
 } from '../config';
-import { createBillboardTexture } from '../view/textures';
+import {
+  createBillboardTexture,
+  createConcreteTexture,
+  createHighwaySignTexture,
+} from '../view/textures';
 
 export interface StreetlightPos {
   x: number;
@@ -33,92 +44,120 @@ export class HighwayRoadside {
   private readonly postsGroup = new Group();
   private readonly lampGroups: Group[] = [];
   private readonly gantryGroups: Group[] = [];
+  private readonly bridgeGroups: Group[] = [];
   private readonly billboardGroups: Group[] = [];
-  private readonly treeGroups: Group[] = [];
+  private readonly sortedLampScratch: Group[] = [];
+  private readonly lampResults: StreetlightPos[] = [];
 
   private readonly totalLampSpan = STREETLIGHT_COUNT * STREETLIGHT_SPACING;
 
   constructor(scene: Scene) {
-    const steelMat = new MeshStandardMaterial({ color: 0x5c646d, roughness: 0.46, metalness: 0.72 });
-    const darkSteelMat = new MeshStandardMaterial({ color: 0x262d36, roughness: 0.55, metalness: 0.65 });
-    const concreteMat = new MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.88, metalness: 0.05 });
-    const earthMat = new MeshStandardMaterial({ color: 0x161b1d, roughness: 0.96, metalness: 0.02 });
-    const treeMat = new MeshStandardMaterial({ color: 0x12191c, roughness: 0.95 });
+    const concreteTex = createConcreteTexture();
+    const concreteMat = new MeshStandardMaterial({ map: concreteTex, color: 0x7b7e82, roughness: 0.88, metalness: 0.05 });
+    const bridgeConcreteMat = new MeshStandardMaterial({ map: concreteTex, color: 0x5c6066, roughness: 0.84, metalness: 0.06 });
+    const steelMat = new MeshStandardMaterial({ color: 0x59626c, roughness: 0.42, metalness: 0.78 });
+    const darkSteelMat = new MeshStandardMaterial({ color: 0x222830, roughness: 0.52, metalness: 0.68 });
+    const earthMat = new MeshStandardMaterial({ color: 0x121619, roughness: 0.96, metalness: 0.02 });
     const sodiumBulbMat = new MeshStandardMaterial({
       color: 0xffe4ad,
       emissive: 0xffa638,
-      emissiveIntensity: 3.4,
+      emissiveIntensity: 3.1,
       roughness: 0.12,
     });
     const redMarkerMat = new MeshStandardMaterial({
       color: 0xff4433,
       emissive: 0xff3322,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 2.0,
     });
 
-    // Continuous outer embankments & twilight ground verges
+    // Sculpted Jersey barrier profile (extruded cleanly along Z!)
+    const jerseyShape = new Shape();
+    jerseyShape.moveTo(-0.36, 0);
+    jerseyShape.lineTo(0.36, 0);
+    jerseyShape.lineTo(0.32, 0.24);
+    jerseyShape.lineTo(0.16, 0.54);
+    jerseyShape.lineTo(0.11, 0.96);
+    jerseyShape.lineTo(-0.11, 0.96);
+    jerseyShape.lineTo(-0.16, 0.54);
+    jerseyShape.lineTo(-0.32, 0.24);
+    jerseyShape.closePath();
+
+    const jerseyGeo = new ExtrudeGeometry(jerseyShape, { depth: 460, bevelEnabled: false });
+    jerseyGeo.translate(0, 0, -230);
+
     for (const side of [-1, 1]) {
-      const verge = new Mesh(new BoxGeometry(120, 0.4, 480), earthMat);
-      verge.position.set(side * (GUARDRAIL_X + 60.5), -0.22, -100);
+      const verge = new Mesh(new BoxGeometry(160, 0.4, 520), earthMat);
+      verge.position.set(side * (GUARDRAIL_X + 80.5), -0.22, 0);
       scene.add(verge);
 
-      // Raised concrete Jersey barrier base + metallic W-beam guardrail
-      const barrier = new Mesh(new BoxGeometry(0.55, 0.68, 460), concreteMat);
-      barrier.position.set(side * (GUARDRAIL_X + 0.15), 0.34, -100);
+      const barrier = new Mesh(jerseyGeo, concreteMat);
+      barrier.position.set(side * (GUARDRAIL_X + 0.18), 0, 0);
+      barrier.receiveShadow = true;
       scene.add(barrier);
 
-      const rail = new Mesh(new BoxGeometry(0.18, 0.30, 460), steelMat);
-      rail.position.set(side * (GUARDRAIL_X - 0.16), 0.78, -100);
+      // Metallic W-beam guardrail bolted slightly inner edge
+      const rail = new Mesh(new BoxGeometry(0.14, 0.26, 460), steelMat);
+      rail.position.set(side * (GUARDRAIL_X - 0.18), 0.72, 0);
       scene.add(rail);
     }
 
-    // Scrolling guardrail reflector posts
-    const postGeo = new BoxGeometry(0.12, 0.92, 0.12);
-    const reflectorGeo = new BoxGeometry(0.08, 0.14, 0.06);
-    for (let i = 0; i < 36; i++) {
-      const pz = 24 - i * 8;
+    // Scrolling guardrail posts & alternating amber/red reflectors
+    const postGeo = new BoxGeometry(0.11, 0.92, 0.11);
+    const reflectorGeo = new BoxGeometry(0.07, 0.13, 0.05);
+    for (let i = 0; i < 42; i++) {
+      const pz = 140 - i * 8;
       for (const side of [-1, 1]) {
         const post = new Mesh(postGeo, darkSteelMat);
         post.position.set(side * (GUARDRAIL_X - 0.25), 0.46, pz);
         const refl = new Mesh(reflectorGeo, side === 1 ? sodiumBulbMat : redMarkerMat);
-        refl.position.set(-side * 0.06, 0.32, 0.04);
+        refl.position.set(-side * 0.06, 0.30, 0.03);
         post.add(refl);
         this.postsGroup.add(post);
       }
     }
     scene.add(this.postsGroup);
 
-    // Tall warm sodium cobra-head streetlights lining both sides!
-    const poleGeo = new CylinderGeometry(0.09, 0.14, 8.6, 8);
-    const armGeo = new BoxGeometry(2.6, 0.11, 0.12);
-    const headGeo = new BoxGeometry(0.75, 0.14, 0.34);
+    // Tall warm sodium cobra-head streetlights lining both sides
+    const poleGeo = new CylinderGeometry(0.085, 0.135, 8.8, 8);
+    const armGeo = new BoxGeometry(2.7, 0.10, 0.11);
+    const headGeo = new BoxGeometry(0.76, 0.13, 0.34);
     const bulbGeo = new BoxGeometry(0.58, 0.06, 0.24);
 
     for (let i = 0; i < STREETLIGHT_COUNT; i++) {
       const pair = new Group();
-      pair.position.z = 26 - i * STREETLIGHT_SPACING;
+      pair.position.z = 54 - i * STREETLIGHT_SPACING;
       for (const side of [-1, 1]) {
         const pole = new Mesh(poleGeo, darkSteelMat);
-        pole.position.set(side * (GUARDRAIL_X + 0.5), 4.3, 0);
+        pole.position.set(side * (GUARDRAIL_X + 0.55), 4.4, 0);
         const arm = new Mesh(armGeo, steelMat);
-        arm.position.set(side * (GUARDRAIL_X - 0.7), 8.55, 0);
+        arm.position.set(side * (GUARDRAIL_X - 0.72), 8.75, 0);
         const head = new Mesh(headGeo, darkSteelMat);
-        head.position.set(side * (GUARDRAIL_X - 1.85), 8.48, 0);
+        head.position.set(side * (GUARDRAIL_X - 1.9), 8.68, 0);
         const bulb = new Mesh(bulbGeo, sodiumBulbMat);
-        bulb.position.set(side * (GUARDRAIL_X - 1.85), 8.39, 0);
+        bulb.position.set(side * (GUARDRAIL_X - 1.9), 8.59, 0);
         pair.add(pole, arm, head, bulb);
       }
       this.lampGroups.push(pair);
+      this.sortedLampScratch.push(pair);
       scene.add(pair);
     }
 
-    // Steel overhead motorway truss gantry bridges (give dramatic reflections & speed parallax!)
+    // Textured overhead motorway truss gantries (ZERO blank green rectangles!)
+    const gantrySignTex = createHighwaySignTexture('I-95 NORTH', 'WATCH FOR LIVESTOCK ↑', 'EXIT 52');
+    const gantrySignMat = new MeshStandardMaterial({
+      map: gantrySignTex,
+      emissiveMap: gantrySignTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.32,
+      roughness: 0.44,
+    });
+
     for (let i = 0; i < 3; i++) {
       const g = new Group();
       g.position.z = -58 - i * GANTRY_SPACING;
       for (const side of [-1, 1]) {
-        const pillar = new Mesh(new BoxGeometry(0.65, 8.4, 0.65), darkSteelMat);
-        pillar.position.set(side * (GUARDRAIL_X + 0.8), 4.2, 0);
+        const pillar = new Mesh(new BoxGeometry(0.62, 8.6, 0.62), darkSteelMat);
+        pillar.position.set(side * (GUARDRAIL_X + 0.8), 4.3, 0);
         g.add(pillar);
       }
       const trussBottom = new Mesh(new BoxGeometry(GUARDRAIL_X * 2 + 2.4, 0.28, 0.45), steelMat);
@@ -127,29 +166,52 @@ export class HighwayRoadside {
       trussTop.position.set(0, 8.6, 0);
       g.add(trussBottom, trussTop);
 
-      // Overhead green directional panel on right lanes
-      const panel = new Mesh(new BoxGeometry(6.8, 1.85, 0.16), new MeshStandardMaterial({ color: 0x055e3c, roughness: 0.45 }));
-      panel.position.set(2.4, 8.15, 0.3);
-      const border = new Mesh(new BoxGeometry(7.05, 2.05, 0.12), new MeshStandardMaterial({ color: 0xdfe6dc, roughness: 0.4 }));
-      border.position.set(2.4, 8.15, 0.25);
-      g.add(border, panel);
+      const backing = new Mesh(new BoxGeometry(7.2, 2.35, 0.18), darkSteelMat);
+      backing.position.set(0, 8.15, 0.24);
+      const face = new Mesh(new PlaneGeometry(7.0, 2.2), gantrySignMat);
+      face.position.set(0, 8.15, 0.35);
+      g.add(backing, face);
 
-      // Overhead amber lane-open markers
       for (const lx of [-4.8, -1.6, 1.6, 4.8]) {
         const m = new Mesh(new BoxGeometry(0.32, 0.12, 0.08), sodiumBulbMat);
         m.position.set(lx, 7.42, 0.22);
         g.add(m);
       }
-
       this.gantryGroups.push(g);
       scene.add(g);
     }
 
-    // Comedic backlit roadside billboards!
+    // Gritty Concrete Motorway Overpass Bridges spanning high overhead!
+    for (let i = 0; i < 2; i++) {
+      const b = new Group();
+      b.position.z = -96 - i * 144;
+      const deck = new Mesh(new BoxGeometry(GUARDRAIL_X * 2 + 34, 1.8, 9.5), bridgeConcreteMat);
+      deck.position.set(0, 9.8, 0);
+      const lipL = new Mesh(new BoxGeometry(GUARDRAIL_X * 2 + 34, 0.85, 0.42), concreteMat);
+      lipL.position.set(0, 11.0, 4.65);
+      const lipR = lipL.clone();
+      lipR.position.z = -4.65;
+      b.add(deck, lipL, lipR);
+      for (const side of [-1, 1]) {
+        const abutment = new Mesh(new BoxGeometry(3.2, 10.2, 10.2), bridgeConcreteMat);
+        abutment.position.set(side * (GUARDRAIL_X + 2.8), 4.9, 0);
+        b.add(abutment);
+      }
+      // Warm sodium under-bridge strip lighting reflected vividly in puddles!
+      for (const ux of [-4.8, 0, 4.8]) {
+        const strip = new Mesh(new BoxGeometry(1.4, 0.12, 0.4), sodiumBulbMat);
+        strip.position.set(ux, 8.86, 0);
+        b.add(strip);
+      }
+      this.bridgeGroups.push(b);
+      scene.add(b);
+    }
+
+    // Comedic backlit roadside billboards
     BILLBOARD_MESSAGES.forEach((msg, idx) => {
       const side = idx % 2 === 0 ? 1 : -1;
       const g = new Group();
-      g.position.set(side * (GUARDRAIL_X + 5.8), 0, -28 - idx * BILLBOARD_SPACING);
+      g.position.set(side * (GUARDRAIL_X + 6.0), 0, -28 - idx * BILLBOARD_SPACING);
 
       const postL = new Mesh(new CylinderGeometry(0.18, 0.22, 6.2, 8), darkSteelMat);
       postL.position.set(-2.2, 3.1, 0);
@@ -161,8 +223,8 @@ export class HighwayRoadside {
         map: tex,
         emissiveMap: tex,
         emissive: 0xffffff,
-        emissiveIntensity: 0.88,
-        roughness: 0.35,
+        emissiveIntensity: 0.78,
+        roughness: 0.38,
       });
       const backing = new Mesh(new BoxGeometry(7.6, 3.2, 0.3), darkSteelMat);
       backing.position.set(0, 6.4, 0);
@@ -175,95 +237,92 @@ export class HighwayRoadside {
       scene.add(g);
     });
 
-    // Multi-tiered dark twilight evergreen pines + distant rolling hills flanking the highway
-    const tier1Geo = new ConeGeometry(3.2, 5.2, 8);
-    const tier2Geo = new ConeGeometry(2.4, 4.6, 8);
-    const tier3Geo = new ConeGeometry(1.5, 3.8, 7);
-    const trunkGeo = new CylinderGeometry(0.28, 0.38, 2.4, 6);
-    const hillGeo = new CylinderGeometry(16, 28, 9, 10);
-    const hillMat = new MeshStandardMaterial({ color: 0x0f141e, roughness: 0.98 });
+    // Organic layered distant horizon treeline & rolling ridge silhouettes (both +Z Title & -Z Play!)
+    // ZERO ConeGeometry triangles!
+    const buildRidgeRibbon = (zCenter: number, xOffset: number, depthLen: number, maxH: number, seed: number, colorHex: number): Mesh => {
+      const shape = new Shape();
+      shape.moveTo(0, -1);
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = u * depthLen;
+        const canopy =
+          Math.sin(u * Math.PI * 6.0 + seed) * 0.32 +
+          Math.sin(u * Math.PI * 15.0 + seed * 1.7) * 0.18 +
+          Math.sin(u * Math.PI * 33.0 + seed * 2.9) * 0.10 +
+          Math.cos(u * Math.PI * 4.0 + seed * 0.5) * 0.25;
+        const h = Math.max(1.8, maxH * (0.58 + canopy * 0.45));
+        shape.lineTo(x, h);
+      }
+      shape.lineTo(depthLen, -1);
+      shape.closePath();
 
-    for (let i = 0; i < 8; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const hill = new Mesh(hillGeo, hillMat);
-      hill.scale.set(1.6, 1.0 + (i % 3) * 0.45, 2.4);
-      hill.position.set(side * (GUARDRAIL_X + 46 + (i % 3) * 14), 2.5, -18 - i * 44);
-      scene.add(hill);
-    }
+      const geo = new ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: false });
+      geo.rotateY(Math.PI / 2); // stretch along Z axis!
+      const mat = new MeshStandardMaterial({ color: colorHex, roughness: 0.98, metalness: 0.0 });
+      const mesh = new Mesh(geo, mat);
+      mesh.position.set(xOffset, 0, zCenter + depthLen * 0.5);
+      return mesh;
+    };
 
-    for (let i = 0; i < 24; i++) {
-      const g = new Group();
-      const side = i % 2 === 0 ? -1 : 1;
-      const scale = 0.78 + ((i * 37) % 100) / 145;
-      g.position.set(side * (GUARDRAIL_X + 10.5 + ((i * 19) % 16)), 0, 20 - i * 14);
-      const trunk = new Mesh(trunkGeo, treeMat);
-      trunk.position.y = 1.2 * scale;
-      const c1 = new Mesh(tier1Geo, treeMat);
-      c1.position.y = 4.0 * scale;
-      c1.scale.setScalar(scale);
-      const c2 = new Mesh(tier2Geo, treeMat);
-      c2.position.y = 6.4 * scale;
-      c2.scale.setScalar(scale);
-      const c3 = new Mesh(tier3Geo, treeMat);
-      c3.position.y = 8.4 * scale;
-      c3.scale.setScalar(scale);
-      g.add(trunk, c1, c2, c3);
-      this.treeGroups.push(g);
-      scene.add(g);
+    for (const side of [-1, 1]) {
+      // Near organic treeline silhouette (spans both behind Title truck +Z and far down Play -Z!)
+      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 18), 460, 12.5, side === 1 ? 1.3 : 4.2, 0x0e1318));
+      // Distant taller mountain/hill ridge layer for rich depth parallax
+      scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 46), 480, 26.0, side === 1 ? 2.7 : 5.9, 0x131922));
     }
   }
 
   update(dt: number, speed: number): void {
     const dz = speed * dt;
 
-    // Bidirectional wrap for seamless 180° truck-chase -> oncoming-traffic transition!
     this.postsGroup.position.z += dz;
     while (this.postsGroup.position.z >= 8) this.postsGroup.position.z -= 8;
     while (this.postsGroup.position.z < -8) this.postsGroup.position.z += 8;
 
     for (const lamp of this.lampGroups) {
       lamp.position.z += dz;
-      if (lamp.position.z > 34) lamp.position.z -= this.totalLampSpan;
-      else if (lamp.position.z < 34 - this.totalLampSpan) lamp.position.z += this.totalLampSpan;
+      if (lamp.position.z > 64) lamp.position.z -= this.totalLampSpan;
+      else if (lamp.position.z < 64 - this.totalLampSpan) lamp.position.z += this.totalLampSpan;
     }
 
     const gSpan = GANTRY_SPACING * this.gantryGroups.length;
     for (const g of this.gantryGroups) {
       g.position.z += dz;
-      if (g.position.z > 30) g.position.z -= gSpan;
-      else if (g.position.z < 30 - gSpan) g.position.z += gSpan;
+      if (g.position.z > 32) g.position.z -= gSpan;
+      else if (g.position.z < 32 - gSpan) g.position.z += gSpan;
     }
 
-    const bSpan = BILLBOARD_SPACING * this.billboardGroups.length;
+    const bSpan = 288;
+    for (const b of this.bridgeGroups) {
+      b.position.z += dz;
+      if (b.position.z > 42) b.position.z -= bSpan;
+      else if (b.position.z < 42 - bSpan) b.position.z += bSpan;
+    }
+
+    const bbSpan = BILLBOARD_SPACING * this.billboardGroups.length;
     for (const b of this.billboardGroups) {
       b.position.z += dz;
-      if (b.position.z > 30) b.position.z -= bSpan;
-      else if (b.position.z < 30 - bSpan) b.position.z += bSpan;
-    }
-
-    const tSpan = 24 * 14;
-    for (const t of this.treeGroups) {
-      t.position.z += dz;
-      if (t.position.z > 30) t.position.z -= tSpan;
-      else if (t.position.z < 30 - tSpan) t.position.z += tSpan;
+      if (b.position.z > 34) b.position.z -= bbSpan;
+      else if (b.position.z < 34 - bbSpan) b.position.z += bbSpan;
     }
   }
 
-  /** Return nearest streetlights in front of camera for wet-road anisotropic sodium pools. */
+  /** Zero-allocation nearest streetlights query for wet-road GGX sodium pools. */
   getNearestStreetlights(maxCount: number): StreetlightPos[] {
-    const result: StreetlightPos[] = [];
-    const sorted = [...this.lampGroups].sort(
+    this.sortedLampScratch.sort(
       (a, b) => Math.abs(a.position.z + 18) - Math.abs(b.position.z + 18),
     );
-    for (let i = 0; i < Math.min(maxCount, sorted.length); i++) {
-      const z = sorted[i].position.z;
-      if (z < 12 && z > -110) {
-        result.push({ x: -(GUARDRAIL_X - 1.85), y: 8.3, z });
-        if (result.length >= maxCount) break;
-        result.push({ x: GUARDRAIL_X - 1.85, y: 8.3, z });
-        if (result.length >= maxCount) break;
+    this.lampResults.length = 0;
+    for (let i = 0; i < Math.min(maxCount, this.sortedLampScratch.length); i++) {
+      const z = this.sortedLampScratch[i].position.z;
+      if (z < 20 && z > -110) {
+        this.lampResults.push({ x: -(GUARDRAIL_X - 1.9), y: 8.5, z });
+        if (this.lampResults.length >= maxCount) break;
+        this.lampResults.push({ x: GUARDRAIL_X - 1.9, y: 8.5, z });
+        if (this.lampResults.length >= maxCount) break;
       }
     }
-    return result;
+    return this.lampResults;
   }
 }

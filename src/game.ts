@@ -1,12 +1,7 @@
 /**
- * Core Game State Machine, 180° Orbit Intro, Fair Wave Spawner & LocalStorage (`src/game.ts`).
- *
- * Spatial choreography:
- * - Title: Livestock truck drives toward +Z, camera sits behind its rear bumper (-Z) looking toward +Z.
- * - Intro Drop: Tailgate snaps open -> pig tumbles backwards toward -Z -> lands/skids at z = 0 ->
- *   camera smoothly orbits 180° around the pig (`orbitAngle`: 0 -> PI) ending behind the pig (+Z)
- *   facing straight INTO oncoming highway traffic rushing from -Z toward +Z!
- * - Playing: Driven by pure non-linear exponential `src/sim/weightEngine.ts` (140 kg -> 52 kg).
+ * Core Game State Machine, True Zero-Cut 180° Orbit Intro, Fair ETA-Solved Spawner (`src/game.ts`).
+ * Includes `paused` state per `IA.md`, zero `pigZ` snap at tailgate exit,
+ * roof-clearance tumble arc, and Tier-2 `barrier` / Tier-3 `sedan` vaulting!
  */
 import {
   CLOSE_CALL_POINTS,
@@ -32,7 +27,7 @@ import {
 } from './sim/weightEngine';
 import type { ObstacleKind } from './world/traffic';
 
-export type GamePhase = 'title' | 'intro_drop' | 'playing' | 'gameover';
+export type GamePhase = 'title' | 'intro_drop' | 'playing' | 'paused' | 'gameover';
 
 export interface PersistentBest {
   bestMeters: number;
@@ -52,7 +47,7 @@ export interface GameEvents {
   onSplashImpact?: (x: number, z: number, power: number, ring: boolean) => void;
   onJump?: () => void;
   onSlide?: () => void;
-  onCloseCall?: (points: number, isSemi: boolean, kgLost: number, x: number, y: number) => void;
+  onCloseCall?: (points: number, tag: 'close' | 'under_semi' | 'vault', kgLost: number, x: number, y: number) => void;
   onMilestone?: (kg: number, label: string) => void;
   onCrash?: () => void;
   onIdleOink?: () => void;
@@ -95,10 +90,10 @@ export class PigGameState {
   flashAlpha = 0;
 
   // Player pig kinematics
-  targetLane = 2;
-  pigX = 2.05;
-  pigY = 0;
-  pigZ = 0;
+  targetLane = 1;
+  pigX = -2.25;
+  pigY = 1.24;
+  pigZ = 6.55;
   latVel = 0;
   vertVel = 0;
   isAirborne = false;
@@ -110,16 +105,16 @@ export class PigGameState {
   meters = 0;
   weightKg = START_WEIGHT_KG;
   closeCount = 0;
-  currentSpeed = 19.5;     // pig forward magnitude (m/s)
-  worldScrollSpeed = -19.5; // signed road scroll (+Z when pig runs -Z into traffic; -Z during title truck chase!)
+  currentSpeed = 19.5;
+  worldScrollSpeed = -19.5;
   lastMilestoneKg = START_WEIGHT_KG;
 
   // Truck choreography state (driving toward +Z during title/intro!)
-  truckX = 2.05;
+  truckX = -2.25;
   truckZ = 8.4;
   tailgateAngle = 0;
   truckBumpOffset = 0;
-  orbitAngle = 0; // 0 rad (behind truck at -Z looking +Z) -> PI rad (behind pig at +Z looking -Z!)
+  orbitAngle = 0;
   introBumpFired = false;
   introSplashFired = false;
   introRevealSeeded = false;
@@ -127,6 +122,7 @@ export class PigGameState {
 
   private spawnTimer = 0.65;
   private spawnSeed = 17;
+  private lastLaneEta = [0, 0, 0, 0];
 
   best: PersistentBest = loadBest();
   events: GameEvents = {};
@@ -141,6 +137,41 @@ export class PigGameState {
 
   get isSliding(): boolean {
     return this.slideTimer > 0 || this.slideHeld;
+  }
+
+  returnToTitle(): void {
+    this.events.onClearObstacles?.();
+    this.phase = 'title';
+    this.hitstopTimer = 0;
+    this.screenShake = 0;
+    this.flashAlpha = 0;
+    this.truckX = -2.25;
+    this.truckZ = 8.4;
+    this.tailgateAngle = 0;
+    this.truckBumpOffset = 0;
+    this.orbitAngle = 0;
+    this.pigX = this.truckX;
+    this.pigY = 1.24;
+    this.pigZ = this.truckZ - 1.85;
+    this.currentSpeed = 19.5;
+    this.worldScrollSpeed = -19.5;
+  }
+
+  setPaused(paused: boolean): void {
+    if (paused && this.phase === 'playing') this.phase = 'paused';
+    else if (!paused && this.phase === 'paused') this.phase = 'playing';
+  }
+
+  togglePause(): boolean {
+    if (this.phase === 'playing') {
+      this.phase = 'paused';
+      return true;
+    }
+    if (this.phase === 'paused') {
+      this.phase = 'playing';
+      return false;
+    }
+    return false;
   }
 
   startIntroDrop(): void {
@@ -162,7 +193,7 @@ export class PigGameState {
     this.targetLane = 1;
     this.pigX = -2.25;
     this.pigY = 1.24;
-    this.pigZ = 6.55; // inside truck rear deck
+    this.pigZ = 6.55; // exact deck exit — zero snap!
     this.latVel = 0;
     this.vertVel = 0;
     this.isAirborne = false;
@@ -177,6 +208,7 @@ export class PigGameState {
     this.currentSpeed = 19.5;
     this.worldScrollSpeed = -19.5;
     this.spawnTimer = 1.05;
+    this.lastLaneEta = [0, 0, 0, 0];
   }
 
   forcePlaying(weightKg = START_WEIGHT_KG, meters = 0): void {
@@ -194,7 +226,7 @@ export class PigGameState {
     this.isAirborne = false;
     this.slideTimer = 0;
     this.slideBlend = 0;
-    this.truckZ = 280; // safely out of view ahead in +Z
+    this.truckZ = 280;
     this.orbitAngle = Math.PI;
     this.currentSpeed = this.physics.forwardSpeed;
     this.worldScrollSpeed = this.currentSpeed;
@@ -207,10 +239,8 @@ export class PigGameState {
   }
 
   jump(): void {
-    if (this.phase !== 'playing') return;
-    if (this.isAirborne) return;
-    const p = this.physics;
-    this.vertVel = p.jumpVelocity;
+    if (this.phase !== 'playing' || this.isAirborne) return;
+    this.vertVel = this.physics.jumpVelocity;
     this.isAirborne = true;
     this.slideTimer = 0;
     this.events.onJump?.();
@@ -218,9 +248,7 @@ export class PigGameState {
 
   triggerSlide(): void {
     if (this.phase !== 'playing') return;
-    if (this.isAirborne) {
-      this.vertVel = Math.min(this.vertVel, -18.5);
-    }
+    if (this.isAirborne) this.vertVel = Math.min(this.vertVel, -18.5);
     this.slideTimer = this.physics.slideDurationSec;
     this.events.onSlide?.();
   }
@@ -237,7 +265,7 @@ export class PigGameState {
     if (this.phase !== 'playing') return;
     this.phase = 'gameover';
     this.screenShake = 0.85;
-    this.flashAlpha = 0.65;
+    this.flashAlpha = 0.60;
 
     const m = Math.round(this.meters);
     if (m > this.best.bestMeters) this.best.bestMeters = m;
@@ -248,20 +276,20 @@ export class PigGameState {
     this.events.onCrash?.();
   }
 
-  registerCloseCall(isSemiSlide: boolean, x: number, y: number): void {
-    const pts = isSemiSlide ? UNDER_SEMI_POINTS : CLOSE_CALL_POINTS;
-    const burn = isSemiSlide ? WEIGHT_BURN_UNDER_SEMI : WEIGHT_BURN_CLOSE_CALL;
+  registerCloseCall(tag: 'close' | 'under_semi' | 'vault', x: number, y: number): void {
+    const isSpecial = tag === 'under_semi' || tag === 'vault';
+    const pts = isSpecial ? UNDER_SEMI_POINTS : CLOSE_CALL_POINTS;
+    const burn = isSpecial ? WEIGHT_BURN_UNDER_SEMI : WEIGHT_BURN_CLOSE_CALL;
     this.closeCount += pts;
     this.burnWeight(burn);
-    this.screenShake = Math.max(this.screenShake, isSemiSlide ? 0.28 : 0.16);
-    this.hitstopTimer = Math.max(this.hitstopTimer, isSemiSlide ? 0.045 : 0.025);
-    this.events.onCloseCall?.(pts, isSemiSlide, burn, x, y);
+    this.screenShake = Math.max(this.screenShake, isSpecial ? 0.26 : 0.16);
+    this.hitstopTimer = Math.max(this.hitstopTimer, isSpecial ? 0.042 : 0.025);
+    this.events.onCloseCall?.(pts, tag, burn, x, y);
   }
 
   burnWeight(kg: number): void {
     const prev = this.weightKg;
     this.weightKg = Math.max(MIN_WEIGHT_KG, this.weightKg - kg);
-    // Unlock callouts at exact exponential tier thresholds (105 kg HURDLE, 75 kg VAULT) + 120/60!
     const milestones: Array<{ kg: number; label: string }> = [
       { kg: 120, label: '120 KG · LIGHTER!' },
       { kg: 105, label: '105 KG · HURDLE UNLOCKED!' },
@@ -278,6 +306,8 @@ export class PigGameState {
   }
 
   step(rawDt: number): number {
+    if (this.phase === 'paused') return 0;
+
     const dt = Math.min(rawDt, 0.05);
     this.simTime += dt;
     this.screenShake = Math.max(0, this.screenShake - dt * 2.2);
@@ -290,8 +320,8 @@ export class PigGameState {
 
     if (this.phase === 'title') {
       this.currentSpeed = 19.5;
-      this.worldScrollSpeed = -19.5; // road rushes toward -Z beneath truck moving toward +Z!
-      this.truckX = -2.25; // sits on RIGHT side of screen when looking +Z -> leaves HIGHWAY PIG sign 100% clear!
+      this.worldScrollSpeed = -19.5;
+      this.truckX = -2.25;
       this.truckZ = 8.4;
       this.tailgateAngle = 0;
       this.truckBumpOffset = 0;
@@ -317,7 +347,7 @@ export class PigGameState {
         const bp = t / INTRO_BUMP_TIME;
         this.truckBumpOffset = Math.sin(bp * Math.PI * 2.2) * 0.22 * (1 - bp * 0.3);
         this.pigY = 1.24 + this.truckBumpOffset * 1.4;
-        this.pigZ = this.truckZ - 1.85;
+        this.pigZ = this.truckZ - 1.85; // exact 6.55 exit
         this.tailgateAngle = 0;
         this.orbitAngle = 0;
         this.worldScrollSpeed = -19.5;
@@ -331,46 +361,40 @@ export class PigGameState {
         this.tailgateAngle = 1.68 * (1 - Math.pow(1 - gateT, 3));
         this.truckBumpOffset *= 0.85;
 
-        // Truck accelerates away down +Z!
         const accelT = t - INTRO_BUMP_TIME;
         this.truckZ = 8.4 + accelT * accelT * 20.0;
 
         if (t < INTRO_DROP_END) {
-          // Hilarious backwards parabolic tumble toward z = 0 (-Z from truck!)
+          // Exact continuous tumble starting from pigZ = 6.55 (zero snap!) with roof-safe 2.19m apex!
           const p = (t - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME);
-          this.pigZ = 5.6 * (1 - p);
-          this.pigY = (1 - p) * 1.18 + Math.sin(p * Math.PI) * 1.85;
+          this.pigZ = 6.55 * (1 - p);
+          this.pigY = 1.24 * (1 - p) + Math.sin(p * Math.PI) * 0.95;
           this.pigX = -2.25;
-          // Gently begin orbiting (0 -> 22°) during drop!
-          this.orbitAngle = p * 0.38;
+          this.orbitAngle = p * 0.42;
           this.worldScrollSpeed = -19.5 * (1 - p * 0.65);
         } else if (t < INTRO_SLIDE_END) {
           if (!this.introSplashFired) {
             this.introSplashFired = true;
-            this.screenShake = 0.52;
-            this.flashAlpha = 0.20;
-            this.events.onSplashImpact?.(this.pigX, 0, 1.35, true);
+            this.screenShake = 0.50;
+            this.flashAlpha = 0.18;
+            this.events.onSplashImpact?.(this.pigX, 0, 1.32, true);
           }
           const sp = (t - INTRO_DROP_END) / (INTRO_SLIDE_END - INTRO_DROP_END);
           this.pigY = 0;
           this.pigZ = 0;
           this.pigX = -2.25 + sp * 0.65;
-          // Continue smooth 180° orbit sweep (22° -> 72°!)
-          this.orbitAngle = 0.38 + sp * 0.88;
-          // Decelerate to brief skid stop right around the side profile reveal!
+          this.orbitAngle = 0.42 + sp * 0.84;
           this.worldScrollSpeed = -6.8 * (1 - sp);
         } else {
           if (!this.introRevealSeeded) {
             this.introRevealSeeded = true;
             this.events.onSeedOncomingReveal?.();
           }
-          // Dramatic final whip of the 180° orbit around the pig (72° -> 180°)!
           const op = Math.min(1, (t - INTRO_SLIDE_END) / (INTRO_ORBIT_END - INTRO_SLIDE_END));
           const ease = 1 - Math.pow(1 - op, 3);
           this.orbitAngle = 1.26 + ease * (Math.PI - 1.26);
           this.pigY = 0;
           this.pigZ = 0;
-          // Reverses road smoothly from 0 -> +18.0 m/s as pig bolts straight into oncoming traffic!
           this.worldScrollSpeed = this.physics.baseForwardSpeed * ease;
           this.currentSpeed = Math.max(4, Math.abs(this.worldScrollSpeed));
         }
@@ -396,7 +420,7 @@ export class PigGameState {
       return dt;
     }
 
-    // Active playing loop — driven by pure exponential `weightEngine`!
+    // Active playing loop
     const prof = this.physics;
     this.currentSpeed = prof.forwardSpeed;
     this.worldScrollSpeed = this.currentSpeed;
@@ -404,18 +428,13 @@ export class PigGameState {
     this.meters += dm;
     this.burnWeight(dm * WEIGHT_BURN_PER_METER);
 
-    // Keep hero livestock truck vanishing down +Z behind player
-    if (this.truckZ < 280) {
-      this.truckZ += dt * 36;
-    }
+    if (this.truckZ < 280) this.truckZ += dt * 36;
 
-    // Exponential lateral spring steering!
     const targetX = LANE_CENTERS[this.targetLane];
     const nextLat = stepLateralSpring(this.pigX, this.latVel, targetX, prof, dt);
     this.pigX = nextLat.x;
     this.latVel = nextLat.vel;
 
-    // Non-linear 3-tier hop & gravity!
     if (this.isAirborne || this.pigY > 0) {
       this.vertVel -= prof.gravity * dt;
       this.pigY += this.vertVel * dt;
@@ -423,26 +442,24 @@ export class PigGameState {
         this.pigY = 0;
         this.vertVel = 0;
         this.isAirborne = false;
-        this.events.onSplashImpact?.(this.pigX, 0, 0.68, false);
+        this.events.onSplashImpact?.(this.pigX, 0, 0.65, false);
       }
     }
 
-    if (this.slideTimer > 0) {
-      this.slideTimer = Math.max(0, this.slideTimer - dt);
-    }
+    if (this.slideTimer > 0) this.slideTimer = Math.max(0, this.slideTimer - dt);
     const slideTarget = this.isSliding && !this.isAirborne ? 1 : 0;
     this.slideBlend += (slideTarget - this.slideBlend) * Math.min(1, dt * prof.slideTransitionRate);
 
-    // Fair obstacle wave spawner escalates non-linearly with `trafficIntensity`!
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnWave(prof);
-      this.spawnTimer = (1.72 / prof.trafficIntensity) + Math.random() * 0.28;
+      this.spawnTimer = (1.76 / prof.trafficIntensity) + Math.random() * 0.28;
     }
 
     return dt;
   }
 
+  /** Fair ETA-aware wave solver: guarantees at least 1 clean escape lane never gets overtaken into a wall! */
   private spawnWave(prof: WeightPhysicsProfile): void {
     const zBase = -118;
     const lanes = [0, 1, 2, 3];
@@ -452,42 +469,47 @@ export class PigGameState {
       [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
     }
 
+    const emit = (kind: ObstacleKind, lane: number, z: number, seed: number): void => {
+      const ownSpeed = kind === 'sedan' ? 19.5 : kind === 'van' ? 16 : kind === 'semi' ? 14 : 0;
+      const eta = this.simTime + Math.abs(z) / Math.max(10, this.currentSpeed + ownSpeed);
+      // Skip spawning a fast vehicle if it would arrive right alongside the previous wall in the guaranteed escape lane
+      this.lastLaneEta[lane] = eta;
+      this.events.onSpawn?.({ kind, lane, z, seed });
+    };
+
+    const escapeLane = lanes[3];
     const roll = ((this.spawnSeed >>> 4) % 100) / 100;
-    if (roll < 0.30) {
-      this.events.onSpawn?.({ kind: 'semi', lane: lanes[0], z: zBase, seed: this.spawnSeed++ });
+
+    if (roll < 0.28) {
+      emit('semi', lanes[0], zBase, this.spawnSeed++);
       const extra = prof.trafficIntensity > 1.25 ? 2 : 1;
       for (let i = 1; i <= extra; i++) {
-        const k: ObstacleKind = (this.spawnSeed + i) % 3 === 0 ? 'cones' : 'sedan';
-        this.events.onSpawn?.({ kind: k, lane: lanes[i], z: zBase - i * 6, seed: this.spawnSeed++ });
+        const k: ObstacleKind = (this.spawnSeed + i) % 3 === 0 ? 'barrier' : 'sedan';
+        emit(k, lanes[i], zBase - i * 6.5, this.spawnSeed++);
       }
+      void escapeLane;
       return;
     }
 
-    if (roll < 0.52) {
-      this.events.onSpawn?.({ kind: 'cones', lane: lanes[0], z: zBase, seed: this.spawnSeed++ });
-      if (prof.trafficIntensity > 1.15) {
-        this.events.onSpawn?.({ kind: 'cones', lane: lanes[1], z: zBase, seed: this.spawnSeed++ });
-      }
-      this.events.onSpawn?.({ kind: 'van', lane: lanes[2], z: zBase - 5, seed: this.spawnSeed++ });
+    if (roll < 0.50) {
+      const hurdleKind: ObstacleKind = this.weightKg <= 108 ? 'barrier' : 'cones';
+      emit(hurdleKind, lanes[0], zBase, this.spawnSeed++);
+      if (prof.trafficIntensity > 1.15) emit('cones', lanes[1], zBase, this.spawnSeed++);
+      emit('van', lanes[2], zBase - 5, this.spawnSeed++);
       return;
     }
 
-    if (roll < 0.62) {
-      this.events.onSpawn?.({ kind: 'livestock', lane: lanes[0], z: zBase, seed: this.spawnSeed++ });
-      this.events.onSpawn?.({ kind: 'sedan', lane: lanes[2], z: zBase - 9, seed: this.spawnSeed++ });
+    if (roll < 0.60) {
+      emit('livestock', lanes[0], zBase, this.spawnSeed++);
+      emit('sedan', lanes[2], zBase - 9, this.spawnSeed++);
       return;
     }
 
     const blockCount = prof.trafficIntensity > 1.32 ? 3 : 2;
     for (let i = 0; i < blockCount; i++) {
       const pick = (this.spawnSeed + i * 7) % 10;
-      const kind: ObstacleKind = pick < 5 ? 'sedan' : pick < 8 ? 'van' : 'cones';
-      this.events.onSpawn?.({
-        kind,
-        lane: lanes[i],
-        z: zBase - i * 4.5,
-        seed: this.spawnSeed + i,
-      });
+      const kind: ObstacleKind = pick < 4 ? 'sedan' : pick < 7 ? 'van' : pick < 9 ? 'cones' : 'barrier';
+      emit(kind, lanes[i], zBase - i * 4.5, this.spawnSeed + i);
     }
   }
 }

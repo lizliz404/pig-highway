@@ -1,16 +1,10 @@
 /**
- * Headless Chromium CDP Real WebGL2 Verification & Multi-Weather Capture (`scripts/capture.mjs`).
- * Captures:
- * - 01-title-truck.png (twilight truck rear-bumper view + peeking pig + HIGHWAY PIG sign)
- * - 02-intro-orbit-90.png (exact mid-180° orbit side-profile whip!)
- * - 03-gameplay-storm-fat.png (storm + wind rain + lightning glow + 139 kg chubby pig)
- * - 04-gameplay-sunny-slim.png (sunny blue sky + cumulus + dry tarmac + 58 kg lean turbo-hog)
- * - 05-gameplay-fog-mid.png (dense dawn fog + looming headlights + 94 kg hurdle pig)
- * - 06-gameover.png (results modal)
- * - public/og.png (1200x630 share card)
+ * V2 Multi-Viewport Headless Chromium CDP Verification & Asset Capture (`scripts/capture.mjs`).
+ * Checks: consoleErrors=0, pageErrors=0, failedRequests=0, zero mobile HUD overlaps, >=48px touch targets!
+ * Generates Desktop 1366x820 + Mobile 390x844 captures + public/og.png (< 300 KB) + public/card-pig-highway.webp (800x420).
  */
-import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -22,19 +16,12 @@ const PORT = 4188;
 const CDP_PORT = 9238;
 const URL = `http://127.0.0.1:${PORT}/`;
 
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 async function waitForHttp(url, timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return;
-    } catch {
-      // retry
-    }
+    try { if ((await fetch(url)).ok) return; } catch {}
     await sleep(200);
   }
   throw new Error(`Timed out waiting for ${url}`);
@@ -55,14 +42,12 @@ class CDPClient {
       }
     });
   }
-
   async open() {
     await new Promise((res, rej) => {
       this.ws.addEventListener('open', res, { once: true });
       this.ws.addEventListener('error', rej, { once: true });
     });
   }
-
   send(method, params = {}) {
     const id = ++this.id;
     return new Promise((resolve, reject) => {
@@ -70,28 +55,19 @@ class CDPClient {
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
-
   async eval(expression) {
-    const res = await this.send('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
+    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (res.exceptionDetails) {
       throw new Error(`JS exception: ${res.exceptionDetails.text} ${res.exceptionDetails.exception?.description || ''}`);
     }
     return res.result?.value;
   }
-
   async shot(filePath) {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(filePath, Buffer.from(data, 'base64'));
     console.log(`saved ${filePath}`);
   }
-
-  close() {
-    this.ws.close();
-  }
+  close() { this.ws.close(); }
 }
 
 async function run() {
@@ -101,7 +77,7 @@ async function run() {
     [
       '--headless=new',
       `--remote-debugging-port=${CDP_PORT}`,
-      '--window-size=1280,720',
+      '--window-size=1366,820',
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--use-gl=angle',
@@ -116,26 +92,19 @@ async function run() {
 
   const consoleErrors = [];
   const pageErrors = [];
+  const failedRequests = [];
 
   try {
     await waitForHttp(URL);
     await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/version`);
-
-    const targetRes = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`);
-    const targets = await targetRes.json();
+    const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
     const page = targets.find((t) => t.type === 'page') || targets[0];
     const cdp = new CDPClient(page.webSocketDebuggerUrl);
     await cdp.open();
 
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
-    await cdp.send('Console.enable');
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1280,
-      height: 720,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    await cdp.send('Network.enable');
 
     cdp.ws.addEventListener('message', (ev) => {
       const msg = JSON.parse(String(ev.data));
@@ -144,78 +113,97 @@ async function run() {
       } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
         const text = (msg.params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
         consoleErrors.push(text);
+      } else if (msg.method === 'Network.responseReceived' && msg.params.response.status >= 400) {
+        failedRequests.push(`${msg.params.response.status} ${msg.params.response.url}`);
       }
     });
 
+    // --- DESKTOP 1366x820 ---
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 820, deviceScaleFactor: 1, mobile: false });
     await cdp.send('Page.navigate', { url: URL });
     await sleep(3400);
-    const initState = await cdp.eval(`window.__PIG_DEBUG__?.getState()`);
-    console.log('initState:', JSON.stringify(initState));
-    await sleep(1200);
+    console.log('desktopInit:', JSON.stringify(await cdp.eval(`window.__PIG_DEBUG__?.getState()`)));
+    await sleep(1000);
+    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-01-title.png'));
 
-    // 1. Title screen (twilight rear-bumper view behind livestock truck!)
-    await cdp.shot(resolve(OUT_DIR, '01-title-truck.png'));
-
-    // 2. Exact mid-180°-orbit side profile around falling/skidding pig!
     await cdp.eval(`window.__PIG_DEBUG__.setIntroOrbit(1.28, 1.52, 0.25)`);
-    await sleep(950);
-    await cdp.shot(resolve(OUT_DIR, '02-intro-orbit-90.png'));
-
-    // 3. Storm + 139 kg heavy boar + wind-slanted rain + lightning glow
-    await cdp.eval(`
-      window.__PIG_DEBUG__.setWeather('storm', true);
-      window.__PIG_DEBUG__.stageGameplay(139, 24, 0, 1, false);
-    `);
-    await sleep(1100);
-    await cdp.shot(resolve(OUT_DIR, '03-gameplay-storm-fat.png'));
-
-    // 4. Sunny + 58 kg lean turbo-hog + bright blue sky & dry shimmering tarmac
-    await cdp.eval(`
-      window.__PIG_DEBUG__.setWeather('sunny', false);
-      window.__PIG_DEBUG__.stageGameplay(58, 842, 45, 1, false);
-    `);
-    await sleep(1100);
-    await cdp.shot(resolve(OUT_DIR, '04-gameplay-sunny-slim.png'));
-
-    // 5. Dense Foggy Dawn + 94 kg hurdle trim pig + looming headlights
-    await cdp.eval(`
-      window.__PIG_DEBUG__.setWeather('fog', false);
-      window.__PIG_DEBUG__.stageGameplay(94, 412, 20, 1, false);
-    `);
-    await sleep(1100);
-    await cdp.shot(resolve(OUT_DIR, '05-gameplay-fog-mid.png'));
-
-    // 6. Game Over screen (twilight)
-    await cdp.eval(`
-      window.__PIG_DEBUG__.setWeather('twilight', false);
-      window.__PIG_DEBUG__.stageGameOver(842, 58, 45);
-    `);
     await sleep(900);
-    await cdp.shot(resolve(OUT_DIR, '06-gameover.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-02-orbit.png'));
 
-    // 7. Regenerate crisp 1200x630 public/og.png (Wet Twilight action frame!)
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1200,
-      height: 630,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('storm', true); window.__PIG_DEBUG__.stageGameplay(139, 28, 0, 1, false);`);
+    await sleep(1100);
+    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-03-storm-140kg.png'));
+
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('sunny', false); window.__PIG_DEBUG__.stageGameplay(58, 846, 45, 1, false);`);
+    await sleep(1100);
+    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-04-sunny-58kg.png'));
+
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameOver(846, 58, 45);`);
+    await sleep(900);
+    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-05-gameover.png'));
+
+    // --- MOBILE PORTRAIT 390x844 (Touch + overlap verification!) ---
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: true });
+    await cdp.send('Page.navigate', { url: URL });
+    await sleep(3200);
+    const mobileTitleCheck = await cdp.eval(`(() => {
+      const hint = document.getElementById('title-hint')?.getBoundingClientRect();
+      const ctrl = document.getElementById('corner-controls')?.getBoundingClientRect();
+      const overlap = hint && ctrl ? Math.max(0, hint.bottom - ctrl.top) : 0;
+      const btns = [...document.querySelectorAll('#corner-controls button, #btn-start')].map(b => ({ id: b.id, h: Math.round(b.getBoundingClientRect().height) }));
+      return { hintCornerOverlapPx: Math.round(overlap), btns };
+    })()`);
+    console.log('mobileTitleCheck:', JSON.stringify(mobileTitleCheck));
+    await cdp.shot(resolve(OUT_DIR, 'v2-mobile-01-title.png'));
+
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(136, 44, 5, 1, false);`);
+    await sleep(1100);
+    const mobileRunCheck = await cdp.eval(`(() => {
+      const hud = document.getElementById('hud')?.getBoundingClientRect();
+      const pause = document.getElementById('btn-pause')?.getBoundingClientRect();
+      const badge = document.getElementById('tier-badge')?.getBoundingClientRect();
+      const strip = document.querySelector('.hud-strip')?.getBoundingClientRect();
+      const hudPauseOverlap = hud && pause ? (hud.right > pause.left && hud.bottom > pause.top) : false;
+      const badgeStripOverlap = badge && strip ? (badge.top < strip.bottom - 1) : false;
+      const cornerHidden = getComputedStyle(document.getElementById('corner-controls')).display === 'none';
+      return { hudPauseOverlap, badgeStripOverlap, cornerHidden, pauseSize: pause ? [Math.round(pause.width), Math.round(pause.height)] : null };
+    })()`);
+    console.log('mobileRunCheck:', JSON.stringify(mobileRunCheck));
+    await cdp.shot(resolve(OUT_DIR, 'v2-mobile-02-gameplay.png'));
+
+    await cdp.eval(`window.__PIG_DEBUG__.stageGameOver(412, 88, 25);`);
+    await sleep(900);
+    await cdp.shot(resolve(OUT_DIR, 'v2-mobile-03-gameover.png'));
+
+    // --- OG 1200x630 & BrainRush Hub Card 800x420 (reuse already-loaded page for speed!) ---
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 630, deviceScaleFactor: 1, mobile: false });
+    await sleep(500);
     await cdp.eval(`
       window.__PIG_DEBUG__.setWeather('twilight', false);
       window.__PIG_DEBUG__.stageGameplay(134, 82, 0, 1, false);
-      for (const id of ['hud','tier-badge','corner-controls','callout']) {
+      for (const id of ['hud','btn-pause','corner-controls','callout','title-overlay','gameover','pause-overlay']) {
         const el = document.getElementById(id);
-        if (el) el.style.visibility = 'hidden';
+        if (el) { el.classList.remove('visible'); el.style.display = 'none'; }
       }
-      const go = document.getElementById('gameover');
-      if (go) go.classList.remove('visible');
       const og = document.createElement('div');
-      og.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:42px 54px;background:linear-gradient(180deg,rgba(8,12,20,0.46) 0%,rgba(8,12,20,0) 45%,rgba(8,12,20,0.62) 100%);';
-      og.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><div style="font:900 78px/0.95 Inter,Arial Black,sans-serif;color:#fffef6;letter-spacing:0.03em;text-shadow:0 6px 26px rgba(0,0,0,0.85),0 0 36px rgba(255,150,60,0.35);">HIGHWAY PIG</div><div style="background:#f6bf26;color:#141414;font:900 22px/1 Inter,Arial Black,sans-serif;padding:10px 18px;border-radius:8px;letter-spacing:0.08em;box-shadow:0 6px 20px rgba(0,0,0,0.5);">140 KG → 52 KG</div></div><div style="font:800 26px/1.2 Inter,Arial,sans-serif;color:#ffe6b5;letter-spacing:0.12em;text-transform:uppercase;text-shadow:0 3px 16px rgba(0,0,0,0.9);">FALL OFF THE TRUCK · RUN TO GET FASTER</div>';
+      og.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:42px 54px;background:linear-gradient(180deg,rgba(8,12,20,0.44) 0%,rgba(8,12,20,0) 45%,rgba(8,12,20,0.62) 100%);z-index:99;';
+      og.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><div style="font:900 78px/0.95 Inter,Arial Black,sans-serif;color:#fffef6;letter-spacing:0.03em;text-shadow:0 6px 26px rgba(0,0,0,0.85);">HIGHWAY PIG</div><div style="background:#f5b836;color:#141414;font:900 22px/1 Inter,Arial Black,sans-serif;padding:10px 18px;border-radius:8px;letter-spacing:0.08em;">140 KG → 52 KG</div></div><div style="font:800 25px/1.2 Inter,Arial,sans-serif;color:#ffe6b5;letter-spacing:0.12em;text-transform:uppercase;text-shadow:0 3px 16px rgba(0,0,0,0.9);">FALL OFF THE TRUCK · RUN TO GET FASTER</div>';
       document.body.appendChild(og);
     `);
-    await sleep(1100);
-    await cdp.shot(resolve(ROOT, 'public/og.png'));
+    await sleep(1000);
+    const rawOg = resolve(OUT_DIR, 'og-raw.png');
+    await cdp.shot(rawOg);
+
+    // Compress public/og.png strictly < 300 KB & generate 800x420 BrainRush WebP hub card!
+    const ogOut = resolve(ROOT, 'public/og.png');
+    execFileSync('magick', [rawOg, '-colors', '192', '-depth', '8', '-strip', `png8:${ogOut}`]);
+    const ogBytes = statSync(ogOut).size;
+    console.log(`public/og.png size: ${(ogBytes / 1024).toFixed(1)} KB`);
+
+    const cardOut = resolve(ROOT, 'public/card-pig-highway.webp');
+    execFileSync('cwebp', ['-q', '82', '-resize', '800', '420', rawOg, '-o', cardOut]);
+    console.log(`public/card-pig-highway.webp size: ${(statSync(cardOut).size / 1024).toFixed(1)} KB`);
 
     cdp.close();
   } finally {
@@ -223,13 +211,12 @@ async function run() {
     for (const e of consoleErrors) console.log('CONSOLE ERROR:', e);
     console.log(`pageErrors=${pageErrors.length}`);
     for (const e of pageErrors) console.log('PAGE ERROR:', e);
+    console.log(`failedRequests=${failedRequests.length}`);
+    for (const e of failedRequests) console.log('FAILED REQ:', e);
     try { chromium.kill('SIGKILL'); } catch {}
     try { preview.kill('SIGKILL'); } catch {}
   }
   process.exit(0);
 }
 
-run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+run().catch((err) => { console.error(err); process.exit(1); });

@@ -114,6 +114,8 @@ export function evaluateWeightPhysics(weightKg: number, meters = 0): WeightPhysi
   const trafficIntensity = 1.0 + Math.pow(L, 1.25) * 0.55 + Math.min(0.35, safeMeters / 2200);
   const trotCadence = 1.0 + L * 1.1; // 1.0x -> 2.1x
 
+  const t1 = { tier: 1 as JumpTier, label: 'HOP' };
+  void t1;
   return {
     weightKg: kg,
     leanness: L,
@@ -137,6 +139,11 @@ export function evaluateWeightPhysics(weightKg: number, meters = 0): WeightPhysi
     trafficIntensity,
     trotCadence,
   };
+}
+
+/** Check whether a pig at `pigY` clears a jumpable obstacle of height `obstacleTopY` (generous 0.10m foot margin). */
+export function canClearObstacle(pigY: number, obstacleTopY: number, footMargin = 0.10): boolean {
+  return pigY + footMargin >= obstacleTopY;
 }
 
 /** Smoothly step lateral spring dynamics with weight-dependent inertia. */

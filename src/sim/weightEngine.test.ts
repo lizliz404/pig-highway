@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   MIN_WEIGHT_KG,
   START_WEIGHT_KG,
+  canClearObstacle,
   evaluateWeightPhysics,
   getJumpTier,
   getLeanness,
@@ -73,4 +74,20 @@ test('heavy pig drifts slower into lane change than lean pig over 0.20s', () => 
     ({ x: xL, vel: vL } = stepLateralSpring(xL, vL, 3.2, lean, dt));
   }
   assert.ok(xL > xF + 0.8, `Lean pig (${xL.toFixed(2)}m) should snap way faster than fat (${xF.toFixed(2)}m)`);
+});
+
+test('real 3-tier jump clearances match cones (0.72m), barrier (1.32m), and sedan (1.48m)', () => {
+  const p140 = evaluateWeightPhysics(140);
+  const p100 = evaluateWeightPhysics(100);
+  const p52 = evaluateWeightPhysics(52);
+
+  // 140 kg clears cones (0.72m) easily, CANNOT reliably vault sedan (1.48m)
+  assert.ok(canClearObstacle(p140.estimatedPeakY, 0.72), '140kg clears cones');
+  assert.ok(!canClearObstacle(p140.estimatedPeakY, 1.48, 0.05), '140kg cannot vault sedan');
+
+  // 100 kg clears Tier-2 barrier (1.32m) with comfortable margin
+  assert.ok(canClearObstacle(p100.estimatedPeakY, 1.32), '100kg clears hurdle barrier');
+
+  // 52 kg vaults straight over sedan roof (1.48m) with huge margin!
+  assert.ok(canClearObstacle(p52.estimatedPeakY, 1.48), '52kg vaults cleanly over sedan');
 });

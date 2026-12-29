@@ -1,35 +1,51 @@
 /**
- * Hero Procedural 3D Pig with Real-Time Weight Morphing (`src/view/pig.ts`).
- * Morphs seamlessly from a 140 kg chubby barrel pig (fatness = 1.0)
- * down to a 55 kg shredded athletic turbo-hog (fatness = 0.0)!
- * Supports idle truck bounce, hilarious tumbling arc, belly-flop slide,
- * heavy waddle trot, turbocharged gallop, jump, and 1st-person snout rig.
+ * Organic Sculpted Anatomical 3D Pig (`src/view/pig.ts`).
+ * V2 Gritty Realism Overhaul:
+ * - Replaces plastic snowman spheres with a smooth anatomical `LatheGeometry` body
+ *   (arched spine, broad shoulders, muscular haunches, sagging/tucked belly, tapered neck!)
+ * - Gritty rain-sheen pig dermis CanvasTexture with subtle bristle grain & lower-belly mud splatters
+ * - Subtle warm pink emissive lift so silhouette pops cleanly even in cold `storm` & `fog`
+ * - Jointed 2-segment trotters, beveled floppy ears, sculpted snout, curly helical tail, ear tag #140
+ * - Properly consumes `trotCadence` and `leanMaxRad` directly from `src/sim/weightEngine.ts`
+ * - Fixed 1P snout rig (nostrils stay visibly framed during belly-slide!)
  */
 import {
   CanvasTexture,
   CatmullRomCurve3,
   CylinderGeometry,
+  ExtrudeGeometry,
   Group,
+  LatheGeometry,
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  Shape,
   SphereGeometry,
   TorusGeometry,
   TubeGeometry,
+  Vector2,
   Vector3,
 } from 'three';
+import { createPigSkinTexture } from './textures';
 
 export interface PigAnimState {
-  fatness: number;        // 1.0 = 140 kg chubby, 0.0 = 55 kg lean
+  fatness: number;
+  trotCadence: number;
+  leanMaxRad: number;
   time: number;
   speed: number;
-  y: number;              // height above road
-  latVel: number;         // lateral velocity for roll/bank
+  y: number;
+  latVel: number;
   isSliding: boolean;
-  slideBlend: number;     // 0..1 smooth slide pose
+  slideBlend: number;
   isAirborne: boolean;
   mode: 'truck_idle' | 'tumble' | 'belly_slide' | 'running' | 'crashed';
-  tumbleProgress: number; // 0..1 during intro truck drop
+  tumbleProgress: number;
+}
+
+interface LegRig {
+  hip: Group;
+  knee: Group;
 }
 
 export class HeroPig {
@@ -40,165 +56,167 @@ export class HeroPig {
   readonly tailGroup = new Group();
   readonly fpvRig = new Group();
 
-  private readonly torso: Mesh;
-  private readonly belly: Mesh;
-  private readonly rump: Mesh;
+  private readonly bodyMesh: Mesh;
+  private readonly bellySac: Mesh;
   private readonly jowl: Mesh;
-  private readonly shoulder: Mesh;
   private readonly earL: Mesh;
   private readonly earR: Mesh;
-  private readonly legFL: Group;
-  private readonly legFR: Group;
-  private readonly legBL: Group;
-  private readonly legBR: Group;
+  private readonly legFL: LegRig;
+  private readonly legFR: LegRig;
+  private readonly legBL: LegRig;
+  private readonly legBR: LegRig;
   private readonly skinMat: MeshPhysicalMaterial;
+  private readonly headbandGroup: Group;
 
   private trotPhase = 0;
 
   constructor() {
     this.root.add(this.bodyPivot);
 
-    // Expressive wet-sheen pig skin (catches warm sodium light & cool dusk sky nicely!)
+    const skinTex = createPigSkinTexture();
+    // Warm healthy pink dermis with subtle wet-sheen & emissive lift (never muddy purple in Storm!)
     this.skinMat = new MeshPhysicalMaterial({
-      color: 0xffa4be,
-      roughness: 0.48,
+      map: skinTex,
+      color: 0xfac8d2,
+      emissive: 0x4d1828,
+      emissiveIntensity: 0.34,
+      roughness: 0.56,
       metalness: 0.0,
       clearcoat: 0.38,
-      clearcoatRoughness: 0.32,
-      sheen: 0.35,
-      sheenColor: 0xffd2e0,
-    });
-
-    const bellyMat = new MeshPhysicalMaterial({
-      color: 0xffc0d2,
-      roughness: 0.52,
-      clearcoat: 0.25,
-      clearcoatRoughness: 0.4,
+      clearcoatRoughness: 0.38,
+      sheen: 0.32,
+      sheenColor: 0xffd2de,
     });
 
     const snoutMat = new MeshStandardMaterial({
-      color: 0xff7da6,
-      roughness: 0.36,
+      color: 0xe6849c,
+      emissive: 0x2e0b16,
+      emissiveIntensity: 0.2,
+      roughness: 0.42,
       metalness: 0.02,
     });
 
     const hoofMat = new MeshStandardMaterial({
-      color: 0x3b2c2a,
-      roughness: 0.55,
-      metalness: 0.08,
+      color: 0x2b201e,
+      roughness: 0.62,
+      metalness: 0.06,
     });
 
     const eyeMat = new MeshStandardMaterial({
-      color: 0x161214,
-      roughness: 0.12,
+      color: 0x151113,
+      roughness: 0.14,
       metalness: 0.15,
     });
 
     const innerEarMat = new MeshStandardMaterial({
-      color: 0xff789d,
-      roughness: 0.6,
+      color: 0xd9758d,
+      roughness: 0.66,
     });
 
-    // Subtle procedural spot patch texture for charm
-    const spotMat = new MeshStandardMaterial({
-      color: 0xe6829f,
-      roughness: 0.58,
-    });
+    // Organic LatheGeometry anatomical torso profile rotated along Z (tail +Z -> neck -Z)!
+    const profile: Vector2[] = [
+      new Vector2(0.02, -0.78), // tail root tip
+      new Vector2(0.18, -0.72), // rear tail crease
+      new Vector2(0.36, -0.58), // sculpted rounded ham/rump
+      new Vector2(0.45, -0.34), // muscular haunches
+      new Vector2(0.46, -0.02), // mid ribcage
+      new Vector2(0.44, 0.28),  // strong barrel chest
+      new Vector2(0.38, 0.52),  // broad pig shoulders
+      new Vector2(0.28, 0.68),  // thick neck collar
+      new Vector2(0.02, 0.74),  // neck cap
+    ];
+    const bodyGeo = new LatheGeometry(profile, 24);
+    bodyGeo.rotateX(-Math.PI / 2); // head end points toward -Z!
+    this.bodyMesh = new Mesh(bodyGeo, this.skinMat);
+    this.bodyMesh.castShadow = true;
+    this.bodyMesh.receiveShadow = true;
+    this.bodyPivot.add(this.bodyMesh);
 
-    // Torso (core cylinder-sphere barrel facing -Z)
-    const torsoGeo = new SphereGeometry(0.46, 24, 20);
-    this.torso = new Mesh(torsoGeo, this.skinMat);
-    this.torso.scale.set(1.0, 0.96, 1.38);
-    this.torso.castShadow = true;
-    this.torso.receiveShadow = true;
-    this.bodyPivot.add(this.torso);
+    // Subtle soft underside belly volume (tucks tight when lean, sags round when 140 kg!)
+    const bellyGeo = new LatheGeometry([
+      new Vector2(0.02, -0.52),
+      new Vector2(0.28, -0.36),
+      new Vector2(0.39, 0.0),
+      new Vector2(0.30, 0.36),
+      new Vector2(0.02, 0.52),
+    ], 18);
+    bellyGeo.rotateX(-Math.PI / 2);
+    this.bellySac = new Mesh(bellyGeo, this.skinMat);
+    this.bellySac.position.set(0, -0.14, 0.04);
+    this.bellySac.castShadow = true;
+    this.bodyPivot.add(this.bellySac);
 
-    // Cute soft spot on upper-left flank
-    const spotGeo = new SphereGeometry(0.18, 12, 10);
-    const spot = new Mesh(spotGeo, spotMat);
-    spot.position.set(-0.24, 0.28, 0.14);
-    spot.scale.set(0.9, 0.4, 1.25);
-    this.torso.add(spot);
-
-    // Separate chubby hanging belly mesh (morphs dramatically from 140kg to 55kg!)
-    const bellyGeo = new SphereGeometry(0.42, 20, 16);
-    this.belly = new Mesh(bellyGeo, bellyMat);
-    this.belly.position.set(0, -0.14, 0.02);
-    this.belly.scale.set(1.12, 0.85, 1.28);
-    this.belly.castShadow = true;
-    this.bodyPivot.add(this.belly);
-
-    // Plump rounded rump (the comedic hero silhouette seen from behind in 3P!)
-    const rumpGeo = new SphereGeometry(0.42, 22, 18);
-    this.rump = new Mesh(rumpGeo, this.skinMat);
-    this.rump.position.set(0, 0.02, 0.36);
-    this.rump.castShadow = true;
-    this.bodyPivot.add(this.rump);
-
-    // Athletic shoulder hump (becomes sleeker & more prominent as fatness drops!)
-    const shoulderGeo = new SphereGeometry(0.36, 18, 14);
-    this.shoulder = new Mesh(shoulderGeo, this.skinMat);
-    this.shoulder.position.set(0, 0.10, -0.34);
-    this.shoulder.castShadow = true;
-    this.bodyPivot.add(this.shoulder);
-
-    // Head group at front (-Z)
-    this.headGroup.position.set(0, 0.14, -0.58);
+    // Sculpted head group
+    this.headGroup.position.set(0, 0.14, -0.64);
     this.bodyPivot.add(this.headGroup);
 
-    const headGeo = new SphereGeometry(0.34, 22, 18);
+    const headGeo = new LatheGeometry([
+      new Vector2(0.02, -0.34),
+      new Vector2(0.21, -0.26),
+      new Vector2(0.31, -0.08),
+      new Vector2(0.30, 0.12),
+      new Vector2(0.19, 0.28),
+      new Vector2(0.02, 0.34),
+    ], 20);
+    headGeo.rotateX(-Math.PI / 2);
     const headMesh = new Mesh(headGeo, this.skinMat);
-    headMesh.scale.set(1.06, 0.96, 1.02);
+    headMesh.scale.set(1.02, 0.94, 1.0);
     headMesh.castShadow = true;
     this.headGroup.add(headMesh);
 
-    // Chubby double chin / jowl (shrinks away as pig loses weight!)
-    const jowlGeo = new SphereGeometry(0.28, 16, 12);
-    this.jowl = new Mesh(jowlGeo, bellyMat);
-    this.jowl.position.set(0, -0.16, 0.02);
-    this.jowl.scale.set(1.15, 0.72, 0.95);
+    // Jowl / double chin (melts away as pig loses weight!)
+    this.jowl = new Mesh(new SphereGeometry(0.24, 14, 10), this.skinMat);
+    this.jowl.position.set(0, -0.16, 0.06);
+    this.jowl.scale.set(1.12, 0.65, 0.88);
     this.headGroup.add(this.jowl);
 
-    // Snout
-    this.snoutGroup.position.set(0, -0.05, -0.31);
+    // Tapered organic pig snout
+    this.snoutGroup.position.set(0, -0.05, -0.32);
     this.headGroup.add(this.snoutGroup);
-
-    const snoutCyl = new Mesh(new CylinderGeometry(0.145, 0.165, 0.16, 18), snoutMat);
-    snoutCyl.rotation.x = Math.PI / 2;
-    snoutCyl.scale.set(1.22, 1.0, 0.92);
-    this.snoutGroup.add(snoutCyl);
+    const snoutGeo = new CylinderGeometry(0.132, 0.168, 0.18, 18);
+    snoutGeo.rotateX(Math.PI / 2);
+    const snoutMesh = new Mesh(snoutGeo, snoutMat);
+    snoutMesh.scale.set(1.22, 0.92, 1.0);
+    this.snoutGroup.add(snoutMesh);
 
     const nostrilGeo = new SphereGeometry(0.032, 10, 8);
-    const nostrilL = new Mesh(nostrilGeo, eyeMat);
-    nostrilL.position.set(-0.062, 0.01, -0.082);
-    nostrilL.scale.set(0.85, 1.15, 0.5);
-    const nostrilR = nostrilL.clone();
-    nostrilR.position.x = 0.062;
-    this.snoutGroup.add(nostrilL, nostrilR);
+    for (const side of [-1, 1]) {
+      const nostril = new Mesh(nostrilGeo, eyeMat);
+      nostril.position.set(side * 0.062, 0.008, -0.09);
+      nostril.scale.set(0.8, 1.15, 0.45);
+      this.snoutGroup.add(nostril);
+    }
 
-    // Expressive glossy eyes with white specular glint
-    const eyeGeo = new SphereGeometry(0.048, 12, 10);
-    const glintMat = new MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.5, roughness: 0.1 });
+    // Glossy expressive button eyes
+    const eyeGeo = new SphereGeometry(0.044, 12, 10);
+    const glintMat = new MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.1 });
     for (const side of [-1, 1]) {
       const eye = new Mesh(eyeGeo, eyeMat);
-      eye.position.set(side * 0.16, 0.10, -0.25);
-      const glint = new Mesh(new SphereGeometry(0.015, 6, 6), glintMat);
-      glint.position.set(side * 0.015, 0.018, -0.038);
+      eye.position.set(side * 0.155, 0.09, -0.24);
+      const glint = new Mesh(new SphereGeometry(0.014, 6, 6), glintMat);
+      glint.position.set(side * 0.012, 0.016, -0.036);
       eye.add(glint);
       this.headGroup.add(eye);
     }
 
-    // Floppy triangular-ish pig ears
+    // Flopped beveled ExtrudeGeometry ears!
+    const earShape = new Shape();
+    earShape.moveTo(0, 0);
+    earShape.quadraticCurveTo(0.14, 0.12, 0.10, 0.30);
+    earShape.quadraticCurveTo(0.02, 0.34, -0.08, 0.24);
+    earShape.quadraticCurveTo(-0.12, 0.08, 0, 0);
+    const earGeo = new ExtrudeGeometry(earShape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+    earGeo.translate(0, 0, -0.02);
+
     const makeEar = (side: number): Mesh => {
-      const ear = new Mesh(new SphereGeometry(0.16, 14, 12), this.skinMat);
-      ear.scale.set(0.85, 1.25, 0.36);
-      ear.position.set(side * 0.24, 0.27, -0.04);
-      ear.rotation.z = -side * 0.62;
-      ear.rotation.x = 0.42;
-      ear.rotation.y = side * 0.25;
-      const inner = new Mesh(new SphereGeometry(0.11, 10, 8), innerEarMat);
-      inner.position.set(0, -0.02, -0.18);
-      inner.scale.set(0.8, 1.1, 0.5);
+      const ear = new Mesh(earGeo, this.skinMat);
+      ear.position.set(side * 0.19, 0.22, -0.02);
+      ear.rotation.z = -side * 0.65;
+      ear.rotation.x = 0.56;
+      ear.rotation.y = side * 0.28;
+      const inner = new Mesh(new SphereGeometry(0.075, 8, 6), innerEarMat);
+      inner.position.set(0.02, 0.14, -0.035);
+      inner.scale.set(0.85, 1.2, 0.25);
       ear.add(inner);
       return ear;
     };
@@ -206,269 +224,239 @@ export class HeroPig {
     this.earR = makeEar(1);
     this.headGroup.add(this.earL, this.earR);
 
-    // Bouncy curly spiral tail (TubeGeometry along a 3D helix!)
-    const tailPts: Vector3[] = [];
-    for (let i = 0; i <= 26; i++) {
-      const t = i / 26;
-      const ang = t * Math.PI * 3.8;
-      const rad = 0.085 * (1 - t * 0.45);
-      tailPts.push(new Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad + t * 0.09, t * 0.22));
-    }
-    const tailCurve = new CatmullRomCurve3(tailPts);
-    const tailMesh = new Mesh(new TubeGeometry(tailCurve, 28, 0.028, 8, false), snoutMat);
-    this.tailGroup.position.set(0, 0.14, 0.72);
-    this.tailGroup.add(tailMesh);
-    this.bodyPivot.add(this.tailGroup);
-
-    // Little ribbon/tag on ear ("#140") for comedic slaughterhouse escape story!
-    const tagTexCanvas = document.createElement('canvas');
-    tagTexCanvas.width = 64;
-    tagTexCanvas.height = 64;
-    const tctx = tagTexCanvas.getContext('2d')!;
-    tctx.fillStyle = '#ffd43b';
+    // Yellow slaughterhouse ear tag "#140"
+    const tagCanvas = document.createElement('canvas');
+    tagCanvas.width = 64;
+    tagCanvas.height = 64;
+    const tctx = tagCanvas.getContext('2d')!;
+    tctx.fillStyle = '#efc43e';
     tctx.fillRect(0, 0, 64, 64);
     tctx.fillStyle = '#181818';
     tctx.font = 'bold 28px sans-serif';
     tctx.textAlign = 'center';
     tctx.textBaseline = 'middle';
     tctx.fillText('140', 32, 34);
-    const tagTex = new CanvasTexture(tagTexCanvas);
     const tag = new Mesh(
-      new CylinderGeometry(0.055, 0.055, 0.014, 12),
-      new MeshStandardMaterial({ map: tagTex, roughness: 0.4 }),
+      new CylinderGeometry(0.052, 0.052, 0.014, 12),
+      new MeshStandardMaterial({ map: new CanvasTexture(tagCanvas), roughness: 0.4 }),
     );
     tag.rotation.x = Math.PI / 2;
-    tag.position.set(-0.08, -0.09, -0.1);
+    tag.position.set(-0.04, 0.09, -0.045);
     this.earL.add(tag);
 
-    // 4 stubby legs with dark hooves
-    const makeLeg = (x: number, z: number): Group => {
-      const g = new Group();
-      g.position.set(x, -0.22, z);
-      const upper = new Mesh(new CylinderGeometry(0.11, 0.082, 0.34, 12), this.skinMat);
-      upper.position.y = -0.16;
-      upper.castShadow = true;
-      const hoof = new Mesh(new CylinderGeometry(0.075, 0.085, 0.11, 10), hoofMat);
-      hoof.position.y = -0.35;
-      hoof.castShadow = true;
-      g.add(upper, hoof);
-      return g;
-    };
-    this.legFL = makeLeg(-0.24, -0.34);
-    this.legFR = makeLeg(0.24, -0.34);
-    this.legBL = makeLeg(-0.25, 0.36);
-    this.legBR = makeLeg(0.25, 0.36);
-    this.bodyPivot.add(this.legFL, this.legFR, this.legBL, this.legBR);
+    // Bouncy curly spiral tail (TubeGeometry helix!)
+    const tailPts: Vector3[] = [];
+    for (let i = 0; i <= 26; i++) {
+      const t = i / 26;
+      const ang = t * Math.PI * 3.8;
+      const rad = 0.082 * (1 - t * 0.45);
+      tailPts.push(new Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad + t * 0.08, t * 0.22));
+    }
+    const tailMesh = new Mesh(new TubeGeometry(new CatmullRomCurve3(tailPts), 28, 0.026, 8, false), snoutMat);
+    this.tailGroup.position.set(0, 0.14, 0.72);
+    this.tailGroup.add(tailMesh);
+    this.bodyPivot.add(this.tailGroup);
 
-    // Retro red training headband wrapped snugly around brow + flapping ribbons (appears < 115 kg!)
-    const headbandGroup = new Group();
-    headbandGroup.name = 'headband';
+    // 4 jointed 2-segment trotters (thigh/shoulder + lower shin + cloven hoof!)
+    const makeLeg = (x: number, z: number): LegRig => {
+      const hip = new Group();
+      hip.position.set(x, -0.16, z);
+      const upper = new Mesh(new CylinderGeometry(0.115, 0.084, 0.24, 12), this.skinMat);
+      upper.position.y = -0.12;
+      upper.castShadow = true;
+      hip.add(upper);
+
+      const knee = new Group();
+      knee.position.y = -0.22;
+      const shin = new Mesh(new CylinderGeometry(0.078, 0.068, 0.18, 10), this.skinMat);
+      shin.position.y = -0.09;
+      shin.castShadow = true;
+      const hoof = new Mesh(new CylinderGeometry(0.068, 0.078, 0.09, 10), hoofMat);
+      hoof.position.y = -0.20;
+      hoof.castShadow = true;
+      knee.add(shin, hoof);
+      hip.add(knee);
+      return { hip, knee };
+    };
+
+    this.legFL = makeLeg(-0.22, -0.38);
+    this.legFR = makeLeg(0.22, -0.38);
+    this.legBL = makeLeg(-0.24, 0.36);
+    this.legBR = makeLeg(0.24, 0.36);
+    this.bodyPivot.add(this.legFL.hip, this.legFR.hip, this.legBL.hip, this.legBR.hip);
+
+    // Snug red training headband + trailing ribbons (appears below ~115 kg!)
+    this.headbandGroup = new Group();
     const bandMat = new MeshStandardMaterial({
-      color: 0xff2b4f,
-      roughness: 0.42,
-      emissive: 0xff2045,
+      color: 0xe6294b,
+      roughness: 0.44,
+      emissive: 0x6b0b1d,
       emissiveIntensity: 0.25,
     });
-    const leanBand = new Mesh(new TorusGeometry(0.325, 0.032, 8, 28), bandMat);
-    leanBand.position.set(0, 0.16, -0.02);
-    leanBand.rotation.x = Math.PI / 2 - 0.18;
-    const ribbonL = new Mesh(new CylinderGeometry(0.018, 0.032, 0.38, 6), bandMat);
+    const leanBand = new Mesh(new TorusGeometry(0.305, 0.030, 8, 28), bandMat);
+    leanBand.position.set(0, 0.15, -0.02);
+    leanBand.rotation.x = Math.PI / 2 - 0.16;
+    const ribbonL = new Mesh(new CylinderGeometry(0.016, 0.030, 0.38, 6), bandMat);
     ribbonL.position.set(-0.08, 0.14, 0.44);
     ribbonL.rotation.x = Math.PI / 2 + 0.12;
     ribbonL.rotation.z = 0.22;
-    const ribbonR = new Mesh(new CylinderGeometry(0.018, 0.032, 0.34, 6), bandMat);
+    const ribbonR = new Mesh(new CylinderGeometry(0.016, 0.030, 0.34, 6), bandMat);
     ribbonR.position.set(0.09, 0.12, 0.42);
     ribbonR.rotation.x = Math.PI / 2 + 0.18;
     ribbonR.rotation.z = -0.26;
-    headbandGroup.add(leanBand, ribbonL, ribbonR);
-    this.headGroup.add(headbandGroup);
+    this.headbandGroup.add(leanBand, ribbonL, ribbonR);
+    this.headGroup.add(this.headbandGroup);
 
-    // First-person snout rig (attached to camera when V cam = 1P)
-    const fpvSnout = new Mesh(new CylinderGeometry(0.22, 0.25, 0.22, 20), snoutMat);
-    fpvSnout.rotation.x = Math.PI / 2;
-    fpvSnout.scale.set(1.3, 1.0, 0.88);
-    fpvSnout.position.set(0, -0.36, -0.68);
-    const fpvNL = new Mesh(new SphereGeometry(0.048, 10, 8), eyeMat);
-    fpvNL.position.set(-0.09, -0.35, -0.78);
-    const fpvNR = fpvNL.clone();
-    fpvNR.position.x = 0.09;
-    this.fpvRig.add(fpvSnout, fpvNL, fpvNR);
+    // Fixed 1P snout rig (nostrils stay clearly framed on lower edge even when belly-sliding!)
+    const fpvSnoutGeo = new CylinderGeometry(0.19, 0.22, 0.20, 20);
+    fpvSnoutGeo.rotateX(Math.PI / 2);
+    const fpvSnout = new Mesh(fpvSnoutGeo, snoutMat);
+    fpvSnout.scale.set(1.28, 0.86, 1.0);
+    fpvSnout.position.set(0, -0.32, -0.72);
+    for (const side of [-1, 1]) {
+      const n = new Mesh(new SphereGeometry(0.044, 10, 8), eyeMat);
+      n.position.set(side * 0.082, -0.28, -0.82);
+      n.scale.set(0.85, 1.1, 0.42);
+      this.fpvRig.add(n);
+    }
+    this.fpvRig.add(fpvSnout);
     this.fpvRig.visible = false;
   }
 
   update(dt: number, state: PigAnimState): void {
-    const f = state.fatness; // 1.0 = chubby 140kg, 0.0 = shredded 55kg
+    const f = state.fatness;
 
-    // Real-time body-fat morphing!
-    const torsoX = 0.72 + f * 0.64; // 1.36 fat -> 0.72 lean
-    const torsoY = 0.76 + f * 0.44; // 1.20 fat -> 0.76 lean
-    const torsoZ = 1.28 + f * 0.14;
-    this.torso.scale.set(torsoX, torsoY, torsoZ);
+    // Organic real-time fat-to-lean anatomical morph!
+    this.bodyMesh.scale.set(0.76 + f * 0.56, 0.80 + f * 0.36, 1.0 + f * 0.08);
+    this.bellySac.scale.set(0.62 + f * 0.72, 0.44 + f * 0.70, 0.90 + f * 0.26);
+    this.bellySac.position.set(0, -0.05 - f * 0.19, 0.04);
 
-    // Belly sags lower & wider when heavy, tucks tight & muscular when lean
-    this.belly.scale.set(0.66 + f * 0.76, 0.56 + f * 0.66, 0.92 + f * 0.44);
-    this.belly.position.set(0, -0.05 - f * 0.18, 0.02);
+    this.jowl.scale.set(0.55 + f * 0.72, 0.26 + f * 0.58, 0.55 + f * 0.44);
+    this.jowl.visible = f > 0.08;
 
-    // Rump shrinks from giant plump peach to sprinter hips
-    this.rump.scale.set(0.76 + f * 0.62, 0.78 + f * 0.42, 0.85 + f * 0.34);
-    this.rump.position.set(0, 0.01 + (1 - f) * 0.04, 0.35);
-
-    // Athletic shoulder widens subtly relative to hips when lean
-    this.shoulder.scale.set(0.95 + (1 - f) * 0.14, 0.88 + f * 0.24, 0.95);
-    this.shoulder.position.set(0, 0.11 + (1 - f) * 0.06, -0.34);
-
-    // Double-chin / jowl melts away
-    this.jowl.scale.set(0.55 + f * 0.75, 0.28 + f * 0.64, 0.6 + f * 0.48);
-    this.jowl.visible = f > 0.06;
-
-    // Head proportions tighten subtly
     const headScale = 0.94 + f * 0.14;
     this.headGroup.scale.set(headScale, headScale, headScale);
-    this.headGroup.position.set(0, 0.15 + (1 - f) * 0.04, -0.58 - (1 - f) * 0.05);
+    this.headGroup.position.set(0, 0.14 + (1 - f) * 0.05, -0.64 - (1 - f) * 0.04);
+    this.headbandGroup.visible = f < 0.72;
 
-    // Retro red headband appears as pig sheds weight (< 115 kg) — pure comedic anime energy!
-    const band = this.headGroup.getObjectByName('headband');
-    if (band) band.visible = f < 0.72;
+    const legSpanX = 0.17 + f * 0.13;
+    this.legFL.hip.position.x = -legSpanX;
+    this.legFR.hip.position.x = legSpanX;
+    this.legBL.hip.position.x = -legSpanX * 1.05;
+    this.legBR.hip.position.x = legSpanX * 1.05;
 
-    // Leg stance matches torso width
-    const legSpanX = 0.18 + f * 0.14;
-    this.legFL.position.x = -legSpanX;
-    this.legFR.position.x = legSpanX;
-    this.legBL.position.x = -legSpanX * 1.04;
-    this.legBR.position.x = legSpanX * 1.04;
+    // Directly drive trot cadence & max bank roll from pure `weightEngine`!
+    this.trotPhase += dt * (state.mode === 'running' ? 12.8 * state.trotCadence : 6.0);
+    const baseHeight = 0.62 - f * 0.04;
 
-    // Slight skin warmth shift: rosy chubby pink -> vibrant athletic flush
-    this.skinMat.color.setRGB(
-      1.0,
-      0.66 - (1 - f) * 0.08,
-      0.76 - (1 - f) * 0.06,
-    );
-
-    // Trot cadence speeds up dramatically as pig loses weight!
-    const cadence = (1.0 + (1 - f) * 0.95) * Math.max(0.6, state.speed / 19);
-    this.trotPhase += dt * (state.mode === 'running' ? 13.5 * cadence : 6.0);
-
-    // Base vertical ride height (belly slightly lower when fat)
-    const baseHeight = 0.60 - f * 0.04;
-
-    // Reset default pose
     this.bodyPivot.rotation.set(0, 0, 0);
     this.bodyPivot.position.set(0, baseHeight, 0);
+    this.bodyPivot.scale.set(1, 1, 1);
     this.headGroup.rotation.set(0, 0, 0);
 
+    const setLegPose = (leg: LegRig, hipX: number, kneeX: number): void => {
+      leg.hip.rotation.x = hipX;
+      leg.knee.rotation.x = kneeX;
+    };
+
     if (state.mode === 'truck_idle') {
-      // Peeking out inside the wooden slatted trailer, bouncing & looking back curiously!
       const bump = Math.abs(Math.sin(state.time * 9.5)) * 0.08 + Math.sin(state.time * 3.1) * 0.04;
-      this.bodyPivot.position.y = baseHeight + bump + 0.14;
-      this.bodyPivot.rotation.y = Math.PI - 0.42 + Math.sin(state.time * 1.4) * 0.22; // face peeks back toward camera!
-      this.bodyPivot.rotation.x = Math.sin(state.time * 5.2) * 0.05 + 0.06;
+      this.bodyPivot.position.y = baseHeight + bump + 0.12;
+      this.bodyPivot.rotation.y = 0.35 + Math.sin(state.time * 1.4) * 0.20;
       this.headGroup.rotation.x = -0.10 + Math.sin(state.time * 4.3) * 0.08;
-      this.headGroup.rotation.y = Math.sin(state.time * 2.1) * 0.22;
-      this.earL.rotation.x = 0.4 + Math.sin(state.time * 11) * 0.18;
-      this.earR.rotation.x = 0.4 - Math.sin(state.time * 11) * 0.18;
+      this.earL.rotation.x = 0.56 + Math.sin(state.time * 11) * 0.16;
+      this.earR.rotation.x = 0.56 - Math.sin(state.time * 11) * 0.16;
       this.tailGroup.rotation.z = Math.sin(state.time * 14) * 0.45;
-      this.tailGroup.rotation.y = Math.cos(state.time * 9) * 0.28;
-      this.legFL.rotation.x = 0.25;
-      this.legFR.rotation.x = -0.15;
-      this.legBL.rotation.x = -0.15;
-      this.legBR.rotation.x = 0.15;
+      setLegPose(this.legFL, 0.22, -0.35);
+      setLegPose(this.legFR, -0.12, -0.25);
+      setLegPose(this.legBL, -0.14, 0.25);
+      setLegPose(this.legBR, 0.14, 0.25);
       return;
     }
 
     if (state.mode === 'tumble') {
-      // Hilarious flailing mid-air tumble out the tailgate!
       const p = state.tumbleProgress;
-      this.bodyPivot.rotation.x = p * Math.PI * 3.4;
-      this.bodyPivot.rotation.z = Math.sin(p * Math.PI * 3.0) * 0.85;
-      this.bodyPivot.rotation.y = Math.sin(p * Math.PI * 2.0) * 0.65;
-      const flail = Math.sin(state.time * 38) * 1.1;
-      this.legFL.rotation.x = flail;
-      this.legFR.rotation.x = -flail;
-      this.legBL.rotation.x = -flail * 0.9;
-      this.legBR.rotation.x = flail * 0.9;
-      this.earL.rotation.z = 0.9 + Math.sin(state.time * 32) * 0.4;
-      this.earR.rotation.z = -0.9 - Math.sin(state.time * 32) * 0.4;
+      this.bodyPivot.rotation.x = p * Math.PI * 3.1;
+      this.bodyPivot.rotation.z = Math.sin(p * Math.PI * 3.0) * 0.80;
+      this.bodyPivot.rotation.y = Math.sin(p * Math.PI * 2.0) * 0.58;
+      const flail = Math.sin(state.time * 38) * 1.05;
+      setLegPose(this.legFL, flail, -0.45);
+      setLegPose(this.legFR, -flail, -0.35);
+      setLegPose(this.legBL, -flail * 0.9, 0.38);
+      setLegPose(this.legBR, flail * 0.9, 0.38);
       this.tailGroup.rotation.z = state.time * 28;
       return;
     }
 
     if (state.mode === 'belly_slide') {
-      // Belly flop sliding on wet asphalt, legs kicked out, chin up!
       this.bodyPivot.position.y = 0.34;
-      this.bodyPivot.rotation.x = -0.18;
-      this.bodyPivot.rotation.y = Math.sin(state.time * 10) * 0.12;
-      this.bodyPivot.rotation.z = Math.sin(state.time * 16) * 0.08;
-      this.headGroup.rotation.x = 0.28;
-      this.legFL.rotation.x = -1.1;
-      this.legFR.rotation.x = -1.1;
-      this.legBL.rotation.x = 1.25;
-      this.legBR.rotation.x = 1.25;
+      this.bodyPivot.rotation.x = -0.16;
+      this.bodyPivot.rotation.y = Math.sin(state.time * 10) * 0.10;
+      this.headGroup.rotation.x = 0.26;
+      setLegPose(this.legFL, -1.1, 0.2);
+      setLegPose(this.legFR, -1.1, 0.2);
+      setLegPose(this.legBL, 1.2, -0.2);
+      setLegPose(this.legBR, 1.2, -0.2);
       this.tailGroup.rotation.z = Math.sin(state.time * 26) * 0.65;
       return;
     }
 
     if (state.mode === 'crashed') {
-      // Comedic dizzy flop on its side
       this.bodyPivot.position.y = 0.42;
       this.bodyPivot.rotation.z = 1.25;
       this.bodyPivot.rotation.y = 0.35;
-      this.legFL.rotation.x = Math.sin(state.time * 16) * 0.45;
-      this.legFR.rotation.x = -Math.sin(state.time * 16) * 0.45;
-      this.tailGroup.rotation.z = Math.sin(state.time * 8) * 0.25;
+      setLegPose(this.legFL, Math.sin(state.time * 16) * 0.4, -0.3);
+      setLegPose(this.legFR, -Math.sin(state.time * 16) * 0.4, -0.3);
+      setLegPose(this.legBL, -0.2, 0.3);
+      setLegPose(this.legBR, 0.2, 0.3);
       return;
     }
 
-    // Active running mode!
+    // Active running!
     const sb = state.slideBlend;
-    const bounceAmp = (0.075 + f * 0.05) * (1 - sb);
+    const bounceAmp = (0.072 + f * 0.048) * (1 - sb);
     const bounce = Math.abs(Math.sin(this.trotPhase)) * bounceAmp;
-    const waddleRoll = Math.sin(this.trotPhase * 0.5) * (0.055 + f * 0.095) * (1 - sb);
-    const bankRoll = Math.max(-0.42, Math.min(0.42, -state.latVel * (0.025 + f * 0.018)));
+    const waddleRoll = Math.sin(this.trotPhase * 0.5) * (0.045 + f * 0.095) * (1 - sb);
+    const bankRoll = Math.max(-state.leanMaxRad, Math.min(state.leanMaxRad, -state.latVel * 0.032));
 
-    // Belly-slide smoothly flattens and drops pig under high-clearance semi-trailers!
     this.bodyPivot.position.y = baseHeight + bounce - sb * 0.30;
-    this.bodyPivot.scale.set(1 + sb * 0.16, 1 - sb * 0.44, 1 + sb * 0.18);
+    this.bodyPivot.scale.set(1 + sb * 0.14, 1 - sb * 0.42, 1 + sb * 0.14);
     this.bodyPivot.rotation.z = waddleRoll + bankRoll;
-    this.bodyPivot.rotation.x = (state.isAirborne ? -0.22 : Math.sin(this.trotPhase) * 0.045) + sb * 0.16;
-    this.bodyPivot.rotation.y = Math.max(-0.35, Math.min(0.35, -state.latVel * 0.024));
+    this.bodyPivot.rotation.x = (state.isAirborne ? -0.20 : Math.sin(this.trotPhase) * 0.042) + sb * 0.15;
+    this.bodyPivot.rotation.y = Math.max(-0.32, Math.min(0.32, -state.latVel * 0.022));
 
-    // Jiggle squash-and-stretch on belly when chubby!
-    const jiggle = Math.sin(this.trotPhase * 1.0 - 0.8) * (0.02 + f * 0.085);
-    this.belly.scale.y += jiggle;
-    this.belly.scale.x -= jiggle * 0.5;
+    const jiggle = Math.sin(this.trotPhase - 0.8) * (0.015 + f * 0.082);
+    this.bellySac.scale.y += jiggle;
+    this.bellySac.scale.x -= jiggle * 0.45;
 
-    // Legs: diagonal trot when heavy, energetic gallop when lean, tucked/splayed when sliding
     if (sb > 0.3) {
-      this.legFL.rotation.x = -1.15;
-      this.legFR.rotation.x = -1.15;
-      this.legBL.rotation.x = 1.25;
-      this.legBR.rotation.x = 1.25;
+      setLegPose(this.legFL, -1.12, 0.15);
+      setLegPose(this.legFR, -1.12, 0.15);
+      setLegPose(this.legBL, 1.22, -0.15);
+      setLegPose(this.legBR, 1.22, -0.15);
     } else if (state.isAirborne) {
-      this.legFL.rotation.x = -0.65;
-      this.legFR.rotation.x = -0.55;
-      this.legBL.rotation.x = 0.72;
-      this.legBR.rotation.x = 0.62;
+      setLegPose(this.legFL, -0.62, -0.55);
+      setLegPose(this.legFR, -0.52, -0.45);
+      setLegPose(this.legBL, 0.70, 0.35);
+      setLegPose(this.legBR, 0.62, 0.30);
     } else {
-      const stride = 0.58 + (1 - f) * 0.32;
+      const stride = 0.56 + (1 - f) * 0.30;
       const a = Math.sin(this.trotPhase) * stride;
       const b = Math.sin(this.trotPhase + Math.PI) * stride;
-      this.legFL.rotation.x = a;
-      this.legBR.rotation.x = a;
-      this.legFR.rotation.x = b;
-      this.legBL.rotation.x = b;
+      setLegPose(this.legFL, a, -Math.max(0, -a) * 0.65);
+      setLegPose(this.legBR, a, Math.max(0, a) * 0.45);
+      setLegPose(this.legFR, b, -Math.max(0, -b) * 0.65);
+      setLegPose(this.legBL, b, Math.max(0, b) * 0.45);
     }
 
-    // Expressive ear flap & curly tail wag
-    this.earL.rotation.x = 0.38 + Math.sin(this.trotPhase - 0.5) * (0.2 + (1 - f) * 0.25);
-    this.earR.rotation.x = 0.38 + Math.sin(this.trotPhase + 0.1) * (0.2 + (1 - f) * 0.25);
-    this.tailGroup.rotation.z = Math.sin(this.trotPhase * 1.35) * (0.38 + (1 - f) * 0.3);
-    this.tailGroup.rotation.x = 0.1 + sb * 0.4;
-    this.headGroup.rotation.x = -sb * 0.28 + Math.sin(this.trotPhase) * 0.04;
+    this.earL.rotation.x = 0.56 + Math.sin(this.trotPhase - 0.5) * (0.18 + (1 - f) * 0.22);
+    this.earR.rotation.x = 0.56 + Math.sin(this.trotPhase + 0.1) * (0.18 + (1 - f) * 0.22);
+    this.tailGroup.rotation.z = Math.sin(this.trotPhase * 1.35) * (0.38 + (1 - f) * 0.28);
+    this.headGroup.rotation.x = -sb * 0.24 + Math.sin(this.trotPhase) * 0.04;
 
-    // Gentle FPV snout bob
     if (this.fpvRig.visible) {
-      this.fpvRig.position.y = Math.abs(Math.sin(this.trotPhase)) * 0.032 - sb * 0.14;
-      this.fpvRig.rotation.z = bankRoll * 0.35;
+      this.fpvRig.position.y = Math.abs(Math.sin(this.trotPhase)) * 0.028 - sb * 0.05; // nostrils stay clearly visible!
+      this.fpvRig.rotation.z = bankRoll * 0.3;
     }
   }
 }
