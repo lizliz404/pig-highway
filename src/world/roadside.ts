@@ -54,6 +54,9 @@ export class HighwayRoadside {
   private readonly comicVergeMats: ShaderMaterial[] = [];
   private readonly comicHillNearMats: ShaderMaterial[] = [];
   private readonly comicHillFarMats: ShaderMaterial[] = [];
+  private readonly townLightsGroup = new Group();
+  private readonly concreteMat: MeshStandardMaterial;
+  private readonly bridgeConcreteMat: MeshStandardMaterial;
 
   private readonly totalLampSpan = STREETLIGHT_COUNT * STREETLIGHT_SPACING;
 
@@ -74,6 +77,8 @@ export class HighwayRoadside {
       roughness: 0.88,
       metalness: 0.06,
     });
+    this.concreteMat = concreteMat;
+    this.bridgeConcreteMat = bridgeConcreteMat;
     const steelMat = new MeshStandardMaterial({ color: 0x59626c, roughness: 0.42, metalness: 0.78 });
     const darkSteelMat = new MeshStandardMaterial({ color: 0x222830, roughness: 0.52, metalness: 0.68 });
     const earthMat = new MeshStandardMaterial({ color: 0x090c10, roughness: 0.96, metalness: 0.02 });
@@ -318,11 +323,22 @@ export class HighwayRoadside {
       const lz = 180 - ((i * 29) % 360);
       const pin = new Mesh(pinGeo, i % 4 === 0 ? townLightCool : townLightWarm);
       pin.position.set(lx, ly, lz);
-      scene.add(pin);
+      this.townLightsGroup.add(pin);
+    }
+    scene.add(this.townLightsGroup);
+  }
+
+  setConcretePbr(concretePbr: RoadPbrMaps): void {
+    for (const mat of [this.concreteMat, this.bridgeConcreteMat]) {
+      mat.map = concretePbr.diff;
+      mat.normalMap = concretePbr.nor;
+      mat.roughnessMap = concretePbr.rough;
+      mat.needsUpdate = true;
     }
   }
 
-  applyWeather(comic: ComicWeatherScript): void {
+  applyWeather(comic: ComicWeatherScript, weatherId?: string): void {
+    this.townLightsGroup.visible = weatherId !== 'sunny';
     for (const m of this.comicVergeMats) m.uniforms.uBaseColor.value.setHex(comic.vergeColor);
     for (const m of this.comicHillNearMats) m.uniforms.uBaseColor.value.setHex(comic.hillNearColor);
     for (const m of this.comicHillFarMats) m.uniforms.uBaseColor.value.setHex(comic.hillFarColor);

@@ -203,3 +203,44 @@ export function canClearObstacle(pigY: number, obstacleTopY: number, footMargin 
 export function canFitThroughGap(profile: WeightPhysicsProfile, gapWidthMeters: number): boolean {
   return gapWidthMeters > profile.standHalfW * 2;
 }
+
+/** Real physical weather modifiers tied directly to simulation physics! */
+export interface WeatherPhysicsModifiers {
+  /** Multiplier on weight burn rate (Sunny heat = 1.35× faster sweat burn!). */
+  burnRateMult: number;
+  /** Multiplier on close-call / under-slide bonus (Fog low visibility = 1.5×!). */
+  closeCallBonusMult: number;
+  /** Max speed drag when splashing through standing rain puddles (Storm = 0.18!). */
+  puddleDragFactor: number;
+  /** Road wetness (0..1) controlling puddle formation. */
+  wetness: number;
+  /** Puddle noise threshold matching the visual road shader. */
+  puddleThreshold: number;
+}
+
+export function getWeatherPhysicsModifiers(weatherId: 'storm' | 'twilight' | 'sunny' | 'fog'): WeatherPhysicsModifiers {
+  switch (weatherId) {
+    case 'storm':
+      return { burnRateMult: 1.0, closeCallBonusMult: 1.15, puddleDragFactor: 0.18, wetness: 0.98, puddleThreshold: 0.30 };
+    case 'twilight':
+      return { burnRateMult: 1.0, closeCallBonusMult: 1.0, puddleDragFactor: 0.10, wetness: 0.80, puddleThreshold: 0.45 };
+    case 'sunny':
+      return { burnRateMult: 1.35, closeCallBonusMult: 1.0, puddleDragFactor: 0.0, wetness: 0.05, puddleThreshold: 0.92 };
+    case 'fog':
+      return { burnRateMult: 1.0, closeCallBonusMult: 1.5, puddleDragFactor: 0.05, wetness: 0.36, puddleThreshold: 0.62 };
+  }
+}
+
+/** Deterministic standing-puddle sampler matching `road.ts` so splashing slows speed physically! */
+export function samplePuddleFactor(x: number, scrollDist: number, wetness: number, threshold: number): number {
+  if (wetness < 0.25) return 0;
+  const rx = x * 0.21;
+  const ry = -scrollDist * 0.075;
+  const n =
+    Math.sin(rx * 2.7 + ry * 1.9) * 0.35 +
+    Math.sin(rx * 5.3 - ry * 3.1 + 1.4) * 0.25 +
+    Math.cos(rx * 1.4 + ry * 4.2 + 2.7) * 0.40;
+  const field = 0.5 + 0.5 * n;
+  if (field <= threshold) return 0;
+  return Math.min(1, ((field - threshold) / 0.18) * wetness);
+}

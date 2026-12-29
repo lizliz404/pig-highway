@@ -8,6 +8,8 @@ import {
   evaluateWeightPhysics,
   getJumpTier,
   getLeanness,
+  getWeatherPhysicsModifiers,
+  samplePuddleFactor,
   stepContinuousLateral,
 } from './weightEngine.ts';
 
@@ -72,4 +74,15 @@ test('three discrete jump clearance tiers match cones (0.72m), barrier (1.32m), 
   assert.ok(!canClearObstacle(p140.estimatedPeakY, 1.48, 0.05));
   assert.ok(canClearObstacle(p100.estimatedPeakY, 1.32));
   assert.ok(canClearObstacle(p52.estimatedPeakY, 1.48));
+});
+
+test('real weather physics modifiers: storm puddle drag, sunny 1.35x burn, fog 1.5x close bonus', () => {
+  const storm = getWeatherPhysicsModifiers('storm');
+  const sunny = getWeatherPhysicsModifiers('sunny');
+  const fog = getWeatherPhysicsModifiers('fog');
+  assert.ok(storm.puddleDragFactor > 0.12, 'storm puddles drag speed');
+  assert.equal(sunny.puddleDragFactor, 0, 'dry sunny road has zero puddle drag');
+  assert.equal(sunny.burnRateMult, 1.35, 'sunny heat gives 1.35x burn buff');
+  assert.equal(fog.closeCallBonusMult, 1.5, 'fog low visibility gives 1.5x close-call bonus');
+  assert.equal(samplePuddleFactor(0, 100, sunny.wetness, sunny.puddleThreshold), 0);
 });

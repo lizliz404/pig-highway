@@ -549,6 +549,12 @@ export class WetHighwayRoad {
     }
   }
 
+  setPbrMaps(asphaltPbr: RoadPbrMaps): void {
+    this.material.uniforms.uAsphaltTex.value = asphaltPbr.diff;
+    this.material.uniforms.uAsphaltNor.value = asphaltPbr.nor;
+    this.material.uniforms.uAsphaltRough.value = asphaltPbr.rough;
+  }
+
   update(dt: number, speed: number, camPos: Vector3, pigPos: Vector3): void {
     this.scrollDist += speed * dt;
     this.material.uniforms.uTime.value += dt;

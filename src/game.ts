@@ -21,10 +21,14 @@ import {
 } from './config';
 import {
   evaluateWeightPhysics,
+  getWeatherPhysicsModifiers,
+  samplePuddleFactor,
   stepContinuousLateral,
+  type WeatherPhysicsModifiers,
   type WeightPhysicsProfile,
 } from './sim/weightEngine';
 import type { ObstacleKind } from './world/traffic';
+import type { WeatherId } from './world/weather';
 
 export type GamePhase = 'title' | 'intro_drop' | 'playing' | 'paused' | 'gameover';
 
@@ -99,9 +103,18 @@ export class PigGameState {
   touchTargetX: number | null = null; // 1:1 mobile thumb position across motorway!
   isSkidding = false;
   isAirborne = false;
+  isInPuddle = false;
+  puddleDrag = 0;
   slideTimer = 0;
   slideBlend = 0;
   slideHeld = false;
+
+  // Real physical weather coupling (`storm` puddle drag, `sunny` 1.35× sweat burn, `fog` 1.5× close bonus)
+  activeWeather: WeatherId = 'twilight';
+  get weatherMods(): WeatherPhysicsModifiers {
+    return getWeatherPhysicsModifiers(this.activeWeather);
+  }
+  private puddleScrollAccum = 0;
 
   // Progression
   meters = 0;
@@ -111,9 +124,9 @@ export class PigGameState {
   worldScrollSpeed = -19.5;
   lastMilestoneKg = START_WEIGHT_KG;
 
-  // Truck choreography state (+Z driving during Title/Intro)
+  // Towering livestock semi-trailer choreography state (+Z driving during Title/Intro)
   truckX = -2.25;
-  truckZ = 8.4;
+  truckZ = 9.2;
   tailgateAngle = 0;
   truckBumpOffset = 0;
   orbitAngle = 0;
@@ -149,15 +162,17 @@ export class PigGameState {
     this.steerInput = 0;
     this.touchTargetX = null;
     this.truckX = -2.25;
-    this.truckZ = 8.4;
+    this.truckZ = 9.2;
     this.tailgateAngle = 0;
     this.truckBumpOffset = 0;
     this.orbitAngle = 0;
     this.pigX = this.truckX;
-    this.pigY = 1.24;
-    this.pigZ = this.truckZ - 1.85;
+    this.pigY = 1.48;
+    this.pigZ = this.truckZ - 4.45;
     this.currentSpeed = 19.5;
     this.worldScrollSpeed = -19.5;
+    this.isInPuddle = false;
+    this.puddleDrag = 0;
   }
 
   setPaused(paused: boolean): void {
@@ -188,18 +203,20 @@ export class PigGameState {
     this.lastMilestoneKg = START_WEIGHT_KG;
     this.closeCount = 0;
     this.pigX = -2.25;
-    this.pigY = 1.24;
-    this.pigZ = 6.55;
+    this.pigY = 1.48;
+    this.pigZ = 4.75;
     this.latVel = 0;
     this.vertVel = 0;
     this.steerInput = 0;
     this.touchTargetX = null;
     this.isAirborne = false;
+    this.isInPuddle = false;
+    this.puddleDrag = 0;
     this.slideTimer = 0;
     this.slideBlend = 0;
     this.slideHeld = false;
     this.truckX = -2.25;
-    this.truckZ = 8.4;
+    this.truckZ = 9.2;
     this.tailgateAngle = 0;
     this.truckBumpOffset = 0;
     this.orbitAngle = 0;
@@ -281,7 +298,8 @@ export class PigGameState {
 
   registerCloseCall(tag: 'close' | 'under_semi' | 'vault', x: number, y: number): void {
     const isSpecial = tag === 'under_semi' || tag === 'vault';
-    const pts = isSpecial ? UNDER_SEMI_POINTS : CLOSE_CALL_POINTS;
+    const basePts = isSpecial ? UNDER_SEMI_POINTS : CLOSE_CALL_POINTS;
+    const pts = Math.round(basePts * this.weatherMods.closeCallBonusMult);
     const burn = isSpecial ? WEIGHT_BURN_UNDER_SEMI : WEIGHT_BURN_CLOSE_CALL;
     this.closeCount += pts;
     this.burnWeight(burn);
@@ -292,7 +310,8 @@ export class PigGameState {
 
   burnWeight(kg: number): void {
     const prev = this.weightKg;
-    this.weightKg = Math.max(MIN_WEIGHT_KG, this.weightKg - kg);
+    const scaledKg = kg * this.weatherMods.burnRateMult;
+    this.weightKg = Math.max(MIN_WEIGHT_KG, this.weightKg - scaledKg);
     const milestones: Array<{ kg: number; label: string }> = [
       { kg: 120, label: '120 KG · LIGHTER' },
       { kg: 105, label: '105 KG · HURDLE UNLOCKED' },
@@ -325,13 +344,13 @@ export class PigGameState {
       this.currentSpeed = 19.5;
       this.worldScrollSpeed = -19.5;
       this.truckX = -2.25;
-      this.truckZ = 8.4;
+      this.truckZ = 9.2;
       this.tailgateAngle = 0;
       this.truckBumpOffset = 0;
       this.orbitAngle = 0;
       this.pigX = this.truckX;
-      this.pigY = 1.24;
-      this.pigZ = this.truckZ - 1.85;
+      this.pigY = 1.48;
+      this.pigZ = this.truckZ - 4.45;
       this.idleOinkTimer -= dt;
       if (this.idleOinkTimer <= 0) {
         this.idleOinkTimer = 3.2 + Math.random() * 2.6;
@@ -349,8 +368,8 @@ export class PigGameState {
       if (t < INTRO_BUMP_TIME) {
         const bp = t / INTRO_BUMP_TIME;
         this.truckBumpOffset = Math.sin(bp * Math.PI * 2.2) * 0.22 * (1 - bp * 0.3);
-        this.pigY = 1.24 + this.truckBumpOffset * 1.4;
-        this.pigZ = this.truckZ - 1.85;
+        this.pigY = 1.48 + this.truckBumpOffset * 1.3;
+        this.pigZ = this.truckZ - 4.45;
         this.tailgateAngle = 0;
         this.orbitAngle = 0;
         this.worldScrollSpeed = -19.5;
@@ -365,12 +384,12 @@ export class PigGameState {
         this.truckBumpOffset *= 0.85;
 
         const accelT = t - INTRO_BUMP_TIME;
-        this.truckZ = 8.4 + accelT * accelT * 20.0;
+        this.truckZ = 9.2 + accelT * accelT * 21.0;
 
         if (t < INTRO_DROP_END) {
           const p = (t - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME);
-          this.pigZ = 6.55 * (1 - p);
-          this.pigY = 1.24 * (1 - p) + Math.sin(p * Math.PI) * 0.95;
+          this.pigZ = 4.75 * (1 - p);
+          this.pigY = 1.48 * (1 - p) + Math.sin(p * Math.PI) * 0.85;
           this.pigX = -2.25;
           this.orbitAngle = p * 0.42;
           this.worldScrollSpeed = -19.5 * (1 - p * 0.65);
@@ -421,11 +440,18 @@ export class PigGameState {
       return dt;
     }
 
-    // Active continuous free-roam motorway loop!
+    // Active continuous free-roam motorway loop + real weather physics!
     const prof = this.physics;
-    this.currentSpeed = prof.forwardSpeed;
+    const wMods = this.weatherMods;
+    const puddleF = !this.isAirborne
+      ? samplePuddleFactor(this.pigX, this.puddleScrollAccum, wMods.wetness, wMods.puddleThreshold)
+      : 0;
+    this.isInPuddle = puddleF > 0.28 && wMods.puddleDragFactor > 0;
+    this.puddleDrag = puddleF * wMods.puddleDragFactor;
+    this.currentSpeed = prof.forwardSpeed * (1 - this.puddleDrag);
     this.worldScrollSpeed = this.currentSpeed;
     const dm = this.currentSpeed * dt;
+    this.puddleScrollAccum += dm;
     this.meters += dm;
     this.burnWeight(dm * WEIGHT_BURN_PER_METER);
 
@@ -471,7 +497,11 @@ export class PigGameState {
     return dt;
   }
 
-  /** Continuous-offset organic traffic spawner (vehicles weave realistically, creating threadable gaps!) */
+  /**
+   * Real Motorway Traffic Spawner:
+   * Semis, vans, SUVs, sedans, and occasional livestock semi-trailer.
+   * ZERO absurd frequent roadblocks/cones! (< 2.5% ultra-rare shoulder breakdown barrier only.)
+   */
   private spawnWave(prof: WeightPhysicsProfile): void {
     const zBase = -118;
     const rng = (): number => {
@@ -485,40 +515,41 @@ export class PigGameState {
       [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
     }
 
-    const jitter = () => (rng() - 0.5) * 0.55; // organic imperfect motorway alignment for gap threading!
+    const jitter = () => (rng() - 0.5) * 0.52;
     const roll = rng();
 
-    if (roll < 0.30) {
-      this.events.onSpawn?.({ kind: 'semi', x: lanes[0] + jitter() * 0.5, z: zBase, seed: this.spawnSeed++ });
+    // 36%: Heavy semi-trailer + realistic accompanying motorway cars
+    if (roll < 0.36) {
+      this.events.onSpawn?.({ kind: 'semi', x: lanes[0] + jitter() * 0.4, z: zBase, seed: this.spawnSeed++ });
       const extra = prof.trafficIntensity > 1.25 ? 2 : 1;
       for (let i = 1; i <= extra; i++) {
-        const k: ObstacleKind = rng() < 0.32 ? 'barrier' : 'sedan';
-        this.events.onSpawn?.({ kind: k, x: lanes[i] + jitter(), z: zBase - i * 6.5, seed: this.spawnSeed++ });
+        const k: ObstacleKind = rng() < 0.36 ? 'van' : 'sedan';
+        this.events.onSpawn?.({ kind: k, x: lanes[i] + jitter(), z: zBase - i * 8.5, seed: this.spawnSeed++ });
       }
       return;
     }
 
-    if (roll < 0.52) {
-      const hurdleKind: ObstacleKind = this.weightKg <= 108 ? 'barrier' : 'cones';
-      this.events.onSpawn?.({ kind: hurdleKind, x: lanes[0] + jitter() * 0.4, z: zBase, seed: this.spawnSeed++ });
-      if (prof.trafficIntensity > 1.15) {
-        this.events.onSpawn?.({ kind: 'cones', x: lanes[1] + jitter() * 0.4, z: zBase, seed: this.spawnSeed++ });
-      }
-      this.events.onSpawn?.({ kind: 'van', x: lanes[2] + jitter(), z: zBase - 5, seed: this.spawnSeed++ });
+    // 12%: Another livestock semi-trailer cruising the opposite flow
+    if (roll < 0.48) {
+      this.events.onSpawn?.({ kind: 'livestock', x: lanes[0] + jitter() * 0.3, z: zBase, seed: this.spawnSeed++ });
+      this.events.onSpawn?.({ kind: 'sedan', x: lanes[2] + jitter(), z: zBase - 11, seed: this.spawnSeed++ });
       return;
     }
 
-    if (roll < 0.62) {
-      this.events.onSpawn?.({ kind: 'livestock', x: lanes[0], z: zBase, seed: this.spawnSeed++ });
-      this.events.onSpawn?.({ kind: 'sedan', x: lanes[2] + jitter(), z: zBase - 9, seed: this.spawnSeed++ });
+    // < 2.5%: Ultra-rare realistic outer shoulder breakdown barrier (NEVER center-lane spam!)
+    if (roll < 0.505) {
+      const shoulderX = rng() < 0.5 ? -5.8 : 5.8;
+      this.events.onSpawn?.({ kind: 'barrier', x: shoulderX, z: zBase, seed: this.spawnSeed++ });
+      this.events.onSpawn?.({ kind: 'van', x: lanes[1] + jitter(), z: zBase - 9, seed: this.spawnSeed++ });
       return;
     }
 
-    const blockCount = prof.trafficIntensity > 1.30 ? 3 : 2;
+    // ~50%: Pure real motorway traffic pack (sedans, SUVs, delivery vans!)
+    const blockCount = prof.trafficIntensity > 1.32 ? 3 : 2;
     for (let i = 0; i < blockCount; i++) {
       const p = rng();
-      const kind: ObstacleKind = p < 0.42 ? 'sedan' : p < 0.72 ? 'van' : p < 0.88 ? 'cones' : 'barrier';
-      this.events.onSpawn?.({ kind, x: lanes[i] + jitter(), z: zBase - i * 5.0, seed: this.spawnSeed + i });
+      const kind: ObstacleKind = p < 0.64 ? 'sedan' : 'van';
+      this.events.onSpawn?.({ kind, x: lanes[i] + jitter(), z: zBase - i * 7.5, seed: this.spawnSeed + i });
     }
   }
 }

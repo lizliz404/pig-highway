@@ -218,7 +218,14 @@ export function registerStyleSubtree(root: Object3D, opts: StyleEntryOptions = {
     const mat = Array.isArray(m.material) ? m.material[0] : m.material;
     // Skip transparent contact shadows / glow quads automatically
     if (mat && mat.transparent && !mat.depthWrite) continue;
-    registerStyleMesh(m, opts);
+    const meshName = (m.name || '').toLowerCase();
+    const matName = ((mat && mat.name) || '').toLowerCase();
+    const skipOutline =
+      meshName.includes('glass') || meshName.includes('window') || meshName.includes('mirror') ||
+      meshName.includes('grille') || meshName.includes('lamp') || meshName.includes('light') ||
+      matName.includes('glass') || matName.includes('mirror') || matName.includes('grille') ||
+      matName.includes('lamp') || matName.includes('light') || matName.includes('interior');
+    registerStyleMesh(m, skipOutline ? { ...opts, outline: false } : opts);
   }
 }
 

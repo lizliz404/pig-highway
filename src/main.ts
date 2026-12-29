@@ -32,7 +32,11 @@ import {
   START_WEIGHT_KG,
   getWeightTierLabel,
 } from './config';
-import { loadHighwayAssets } from './assets/loaders';
+import {
+  createFallbackPbrMaps,
+  loadBackgroundAssets,
+  loadPriorityAssets,
+} from './assets/loaders';
 import { PigAudio } from './audio/sfx';
 import { PigGameState } from './game';
 import { ROAD_HALF_PLAYABLE_X, canClearObstacle } from './sim/weightEngine';
@@ -43,14 +47,14 @@ import { HighwayParticles } from './world/particles';
 import { detectQualityProfile } from './world/quality';
 import { WetHighwayRoad } from './world/road';
 import { HighwayRoadside } from './world/roadside';
-import { TitleHighwaySign } from './world/signs';
 import { TwilightSky } from './world/sky';
 import { applyGlobalStyle, loadArtStyle, saveArtStyle, type ArtStyle } from './world/style';
 import { setToonLightning, setToonResolution, updateToonWeather } from './world/toonShader';
 import {
   LivestockTruck,
   acquireObstacle,
-  initVehicleAssets,
+  initBackgroundVehicleAssets,
+  initPriorityVehicleAssets,
   releaseObstacle,
   setWeatherBeamOpacity,
   type VehicleObstacle,
@@ -69,22 +73,21 @@ const btnStart = document.getElementById('btn-start')!;
 const btnRetry = document.getElementById('btn-retry')!;
 const btnShare = document.getElementById('btn-share')!;
 const btnGoTitle = document.getElementById('btn-go-title')!;
-const btnPause = document.getElementById('btn-pause')!;
+const btnTopAction = document.getElementById('btn-top-action')!;
+const icoGear = document.getElementById('ico-gear')!;
+const icoPause = document.getElementById('ico-pause')!;
 const pauseOverlay = document.getElementById('pause-overlay')!;
+const drawerTag = document.getElementById('drawer-tag')!;
 const pauseStats = document.getElementById('pause-stats')!;
+const pauseRunActions = document.getElementById('pause-run-actions')!;
 const btnResume = document.getElementById('btn-resume')!;
 const btnPauseRestart = document.getElementById('btn-pause-restart')!;
 const btnPauseTitle = document.getElementById('btn-pause-title')!;
 const pWx = document.getElementById('p-wx')!;
 const pCam = document.getElementById('p-cam')!;
 const pSfx = document.getElementById('p-sfx')!;
-const btnArtReal = document.getElementById('btn-art-real')!;
-const btnArtComic = document.getElementById('btn-art-comic')!;
 const pArtReal = document.getElementById('p-art-real')!;
 const pArtComic = document.getElementById('p-art-comic')!;
-const btnWeather = document.getElementById('btn-weather')!;
-const btnCam = document.getElementById('btn-cam')!;
-const btnMute = document.getElementById('btn-mute')!;
 const hudEl = document.getElementById('hud')!;
 const hudMeters = document.getElementById('hud-meters')!;
 const hudWeight = document.getElementById('hud-weight')!;
@@ -106,10 +109,10 @@ const isCoarseDefault = window.matchMedia?.('(pointer: coarse)').matches ?? fals
 function syncInputHints(touchMode: boolean): void {
   if (touchMode) {
     titleHint.textContent = 'Drag 1:1 Steer · Flick ↑ Hop · Hold ↓ Slide';
-    goSub.textContent = 'Tap DROP AGAIN · Share your weight loss';
+    goSub.textContent = 'Tap DROP AGAIN · Share your run';
   } else {
-    titleHint.textContent = 'Hold A/D Steer · Space/↑ Hop · S Slide · T Style · W Weather · V Cam';
-    goSub.textContent = 'Space / Enter restart · T style · W weather · V cam';
+    titleHint.textContent = 'A/D Steer · Space/↑ Hop · S Slide · T Look · Esc Settings';
+    goSub.textContent = 'Space / Enter restart · T look · W weather';
   }
 }
 syncInputHints(isCoarseDefault);
@@ -163,47 +166,74 @@ rimFill.position.set(-10, 9, 18);
 scene.add(rimFill);
 
 async function boot(): Promise<void> {
-  const prevStartText = btnStart.textContent;
+  // Progressive Non-Blocking Boot: render live procedural wet motorway + sky + scrolling gantries on Frame 1 (<50ms)!
+  const fallbackAsphalt = createFallbackPbrMaps('#2e3136');
+  const fallbackConcrete = createFallbackPbrMaps('#767b82');
+
+  const sky = new TwilightSky(scene, renderer, activeWeather);
+  const road = new WetHighwayRoad(scene, quality, activeWeather.fogColor, activeWeather.fogDensity, fallbackAsphalt);
+  const roadside = new HighwayRoadside(scene, fallbackConcrete);
+  const particles = new HighwayParticles(scene, quality.rainCount, quality.sprayMaxParticles);
+  const comicFx = new ComicFx(scene);
+
+  // Load ONLY pig.glb + semi.glb (~517 KB, zero WASM/HDRI!) to bring up the full towering livestock semi!
   btnStart.textContent = 'LOADING…';
   (btnStart as HTMLButtonElement).disabled = true;
 
-  const assets = await loadHighwayAssets(renderer);
-  initVehicleAssets(assets);
+  const priority = await loadPriorityAssets();
+  initPriorityVehicleAssets(priority);
 
-  btnStart.textContent = prevStartText;
+  const heroTruck = new LivestockTruck();
+  heroTruck.root.rotation.y = Math.PI;
+  scene.add(heroTruck.root);
+
+  const pig = new HeroPig(priority.pig);
+  scene.add(pig.root);
+  camera.add(pig.fpvRig);
+
+  btnStart.textContent = 'DROP & RUN';
   (btnStart as HTMLButtonElement).disabled = false;
 
-const sky = new TwilightSky(scene, renderer, activeWeather, assets.twilightHdri);
-const road = new WetHighwayRoad(scene, quality, activeWeather.fogColor, activeWeather.fogDensity, assets.asphalt);
-const roadside = new HighwayRoadside(scene, assets.concrete);
-const titleSign = new TitleHighwaySign(scene);
-const particles = new HighwayParticles(scene, quality.rainCount, quality.sprayMaxParticles);
-const comicFx = new ComicFx(scene);
-const heroTruck = new LivestockTruck();
-heroTruck.root.rotation.y = Math.PI;
-scene.add(heroTruck.root);
+  // Pre-warm semi/barrier pools once priority assets arrive so Wave 1 never freezes!
+  for (const kind of ['semi', 'barrier'] as const) {
+    const tmp = acquireObstacle(kind, 0, -200, 1);
+    releaseObstacle(tmp);
+  }
 
-const pig = new HeroPig(assets.pig);
-scene.add(pig.root);
-camera.add(pig.fpvRig);
+  // Stream sedan, suv, van + real PBR asphalt/concrete maps silently in the background!
+  loadBackgroundAssets()
+    .then((bg) => {
+      initBackgroundVehicleAssets(bg);
+      road.setPbrMaps(bg.asphalt);
+      roadside.setConcretePbr(bg.concrete);
+      for (const kind of ['sedan', 'van'] as const) {
+        const tmp = acquireObstacle(kind, 0, -200, 1);
+        releaseObstacle(tmp);
+      }
+      renderer.compile(scene, camera);
+    })
+    .catch((err) => console.warn('Background vehicle/PBR stream skipped:', err));
 
-let composer: EffectComposer | null = null;
-let bloomPass: UnrealBloomPass | null = null;
-let impactPass: ShaderPass | null = null;
-if (quality.enableBloom) {
-  composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(
-    new Vector2(window.innerWidth * 0.5, window.innerHeight * 0.5),
-    activeWeather.bloomStrength,
-    0.34,
-    activeWeather.bloomThreshold,
-  );
-  composer.addPass(bloomPass);
-  impactPass = new ShaderPass(ImpactShiftShader);
-  composer.addPass(impactPass);
-  composer.addPass(new OutputPass());
-}
+  // Always mount EffectComposer + ImpactShiftShader so MOBILE gets The Witness 2D pink flash & Misregister too!
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  let impactPass: ShaderPass | null = null;
+  if (quality.tier !== 'low') {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    if (quality.enableBloom) {
+      bloomPass = new UnrealBloomPass(
+        new Vector2(window.innerWidth * 0.5, window.innerHeight * 0.5),
+        activeWeather.bloomStrength,
+        0.34,
+        activeWeather.bloomThreshold,
+      );
+      composer.addPass(bloomPass);
+    }
+    impactPass = new ShaderPass(ImpactShiftShader);
+    composer.addPass(impactPass);
+    composer.addPass(new OutputPass());
+  }
 
 // *The Witness* 2D Impact-Frame Shift state (140-200ms chromatic split + posterize + micro FOV punch!)
 let impactStrength = 0;
@@ -241,29 +271,20 @@ let lightningFlash = 0;
 
 function syncToggleLabels(): void {
   const isComic = activeStyle === 'comic';
-  btnArtReal.classList.toggle('is-active', !isComic);
-  btnArtReal.setAttribute('aria-selected', String(!isComic));
   pArtReal.classList.toggle('is-active', !isComic);
   pArtReal.setAttribute('aria-selected', String(!isComic));
-  btnArtComic.classList.toggle('is-active', isComic);
-  btnArtComic.setAttribute('aria-selected', String(isComic));
   pArtComic.classList.toggle('is-active', isComic);
   pArtComic.setAttribute('aria-selected', String(isComic));
 
-  const wxText = `WX: ${activeWeather.shortLabel}`;
-  const camText = firstPerson ? 'CAM: 1P' : 'CAM: 3P';
-  const sfxText = audio.isMuted() ? 'SFX: OFF' : 'SFX: ON';
-  btnWeather.textContent = wxText;
-  pWx.textContent = wxText;
-  btnCam.textContent = camText;
-  pCam.textContent = camText;
-  btnMute.textContent = sfxText;
-  pSfx.textContent = sfxText;
+  pWx.textContent = activeWeather.shortLabel;
+  pCam.textContent = firstPerson ? '1P SNOUT' : '3P CHASE';
+  pSfx.textContent = audio.isMuted() ? 'OFF' : 'ON';
 }
 
 function applyWeather(id: WeatherId, notify = false): void {
   activeWeatherId = id;
   activeWeather = WEATHER_PRESETS[id];
+  game.activeWeather = id;
   const isComic = activeStyle === 'comic';
   const cw = activeWeather.comic;
 
@@ -298,7 +319,7 @@ function applyWeather(id: WeatherId, notify = false): void {
   rimFill.intensity = isComic ? cw.rimIntensity : activeWeather.rimIntensity;
 
   sky.applyWeather(scene, activeWeather, activeStyle);
-  roadside.applyWeather(cw);
+  roadside.applyWeather(cw, activeWeatherId);
   road.applyWeather(
     isComic ? cw.fogColor : activeWeather.fogColor,
     isComic ? cw.fogDensity : activeWeather.fogDensity,
@@ -488,15 +509,33 @@ function syncBodyStateClass(): void {
 function updateGameOverUI(): void {
   const lost = Math.max(0, Math.round(START_WEIGHT_KG - game.weightKg));
   const curW = Math.round(game.weightKg);
-  goTag.textContent = curW <= 60 ? 'TURBO HOG LEGEND' : lost >= 35 ? 'SHREDDED ESCAPE' : 'CAUGHT BY TRAFFIC';
+  goTag.textContent = curW <= 60 ? 'TURBO HOG LEGEND' : lost >= 35 ? 'SHREDDED ESCAPE' : 'BACK ON THE SEMI';
   goTitle.textContent = `${START_WEIGHT_KG} KG → ${curW} KG`;
   goMeters.textContent = `${Math.round(game.meters)} m`;
   goLost.textContent = `-${lost} kg`;
   goBest.textContent = `${game.best.bestMeters} m`;
   goLightest.textContent = `${Math.round(game.best.lightestKg)} kg`;
+  // Never freeze CRASH stamp or pink flash behind Game Over modal!
+  triggerImpact(0);
+  calloutEl.classList.remove('show');
+  calloutTimer = 0;
   gameoverEl.classList.add('visible');
-  pauseOverlay.classList.remove('visible');
+  openSettingsDrawer(false);
   syncBodyStateClass();
+}
+
+let settingsOpen = false;
+
+function openSettingsDrawer(open: boolean): void {
+  settingsOpen = open;
+  const isRunPause = game.phase === 'paused';
+  drawerTag.textContent = isRunPause ? 'PAUSED' : 'SETTINGS';
+  pauseStats.textContent = isRunPause
+    ? `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} KG`
+    : 'HIGHWAY PIG';
+  btnResume.textContent = isRunPause ? 'RESUME' : 'DONE';
+  pauseRunActions.style.display = isRunPause ? 'flex' : 'none';
+  pauseOverlay.classList.toggle('visible', open);
 }
 
 function handleStart(randomizeWeather = true): void {
@@ -508,11 +547,10 @@ function handleStart(randomizeWeather = true): void {
     introCamStartPos.copy(camera.position);
     introCamStartLook.copy(camLookCur);
     gameoverEl.classList.remove('visible');
-    pauseOverlay.classList.remove('visible');
+    openSettingsDrawer(false);
     titleOverlay.classList.add('hidden');
     calloutTimer = 0;
     calloutEl.classList.remove('show');
-    titleSign.reset();
     game.startIntroDrop();
     syncBodyStateClass();
     audio.playOink(0.92);
@@ -521,26 +559,32 @@ function handleStart(randomizeWeather = true): void {
 
 function handleReturnTitle(): void {
   gameoverEl.classList.remove('visible');
-  pauseOverlay.classList.remove('visible');
+  openSettingsDrawer(false);
   titleOverlay.classList.remove('hidden');
   calloutTimer = 0;
   calloutEl.classList.remove('show');
   triggerImpact(0);
-  titleSign.reset();
   game.returnToTitle();
   seedTitleTraffic();
-  camera.position.set(1.05, 2.75, -4.6);
-  camLookCur.set(-0.35, 1.95, 16.5);
+  camera.position.set(1.9, 3.15, -7.8);
+  camLookCur.set(-1.35, 2.25, 11.5);
   syncBodyStateClass();
 }
 
 function handleTogglePause(): void {
-  if (game.phase !== 'playing' && game.phase !== 'paused') return;
-  const paused = game.togglePause();
-  pauseOverlay.classList.toggle('visible', paused);
-  pauseStats.textContent = `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} KG`;
-  audio.setRumble(paused ? 0 : 0.06, 46 + game.currentSpeed * 1.15);
-  syncBodyStateClass();
+  if (game.phase === 'playing') {
+    game.setPaused(true);
+    openSettingsDrawer(true);
+    audio.setRumble(0, 46);
+    syncBodyStateClass();
+  } else if (game.phase === 'paused') {
+    game.setPaused(false);
+    openSettingsDrawer(false);
+    audio.setRumble(0.06, 46 + game.currentSpeed * 1.15);
+    syncBodyStateClass();
+  } else {
+    openSettingsDrawer(!settingsOpen);
+  }
 }
 
 function toggleCameraMode(): void {
@@ -568,19 +612,14 @@ btnStart.addEventListener('click', (e) => { e.stopPropagation(); handleStart(fal
 btnRetry.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
 btnShare.addEventListener('click', (e) => { e.stopPropagation(); handleShare(); });
 btnGoTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
-btnPause.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
+btnTopAction.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
 btnResume.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
 btnPauseRestart.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
 btnPauseTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
-btnArtReal.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('real', true, true); });
-btnArtComic.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('comic', true, true); });
 pArtReal.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('real', true, false); });
 pArtComic.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('comic', true, false); });
-btnWeather.addEventListener('click', (e) => { e.stopPropagation(); cycleWeather(); });
 pWx.addEventListener('click', (e) => { e.stopPropagation(); cycleWeather(); });
-btnCam.addEventListener('click', (e) => { e.stopPropagation(); toggleCameraMode(); });
 pCam.addEventListener('click', (e) => { e.stopPropagation(); toggleCameraMode(); });
-btnMute.addEventListener('click', (e) => { e.stopPropagation(); handleMute(); });
 pSfx.addEventListener('click', (e) => { e.stopPropagation(); handleMute(); });
 
 renderer.domElement.addEventListener('pointerdown', () => {
@@ -626,6 +665,20 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyW' || code === 'ArrowUp' || code === 'Space') game.jump();
   if (code === 'KeyS' || code === 'ArrowDown' || code === 'ShiftLeft' || code === 'ShiftRight') game.setSlideHeld(true);
 });
+
+window.addEventListener('blur', () => {
+  keysHeld.left = false;
+  keysHeld.right = false;
+  syncSteerFromKeys();
+  game.setSlideHeld(false);
+});
+
+window.addEventListener('touchcancel', () => {
+  touchActive = false;
+  touchSliding = false;
+  game.setTouchTargetX(null);
+  game.setSlideHeld(false);
+}, { passive: true });
 
 window.addEventListener('keyup', (e) => {
   if (e.code === 'KeyA' || e.code === 'ArrowLeft') { keysHeld.left = false; syncSteerFromKeys(); }
@@ -845,10 +898,11 @@ function updateCamera(dt: number): void {
   const isPortrait = camera.aspect < 0.85;
 
   if (game.phase === 'title') {
-    const pullZ = isPortrait ? -11.8 : -4.6;
-    const pullX = isPortrait ? -0.9 : 1.05;
-    camPosTarget.set(pullX + Math.sin(t * 0.45) * 0.18, (isPortrait ? 3.5 : 2.75) + Math.sin(t * 0.75) * 0.05, pullZ);
-    camLookTarget.set(isPortrait ? -1.05 : -0.35, isPortrait ? 2.2 : 1.95, 16.5);
+    // Frame the towering livestock semi-trailer + 6 jostling pigs + open wet motorway + scrolling overhead gantries!
+    const pullZ = isPortrait ? -13.5 : -6.8;
+    const pullX = isPortrait ? -0.4 : 2.15;
+    camPosTarget.set(pullX + Math.sin(t * 0.45) * 0.16, (isPortrait ? 3.8 : 3.15) + Math.sin(t * 0.72) * 0.05, pullZ);
+    camLookTarget.set(isPortrait ? -1.4 : -1.15, isPortrait ? 2.45 : 2.25, 11.5);
     camera.fov += (computeAdaptiveFov(56) - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
     camera.position.lerp(camPosTarget, Math.min(1, dt * 6));
@@ -913,7 +967,11 @@ function updateCamera(dt: number): void {
 function updateHUD(dt: number): void {
   const inRun = game.phase === 'playing' || (game.phase === 'intro_drop' && game.orbitAngle > Math.PI * 0.78);
   hudEl.classList.toggle('visible', inRun);
-  btnPause.classList.toggle('visible', game.phase === 'playing');
+
+  const showPauseIcon = game.phase === 'playing';
+  icoGear.style.display = showPauseIcon ? 'none' : 'block';
+  icoPause.style.display = showPauseIcon ? 'block' : 'none';
+  btnTopAction.setAttribute('aria-label', showPauseIcon ? 'Pause game' : 'Settings');
 
   if (inRun) {
     const prof = game.physics;
@@ -922,7 +980,12 @@ function updateHUD(dt: number): void {
     hudWeight.textContent = `${w} KG`;
     hudWeight.classList.toggle('lean', w <= 85);
     hudClose.textContent = `CLOSE ${game.closeCount}`;
-    tierBadge.textContent = `${getWeightTierLabel(game.weightKg)} · ${prof.jumpTierLabel}`;
+    const wxTag =
+      activeWeatherId === 'sunny' ? ' · 1.35× BURN'
+      : activeWeatherId === 'fog' ? ' · 1.5× CLOSE'
+      : game.isInPuddle ? ' · PUDDLE DRAG'
+      : '';
+    tierBadge.textContent = `${getWeightTierLabel(game.weightKg)} · ${prof.jumpTierLabel}${wxTag}`;
   }
 
   if (calloutTimer > 0) {
@@ -998,7 +1061,6 @@ function animate(now: number): void {
     setToonLightning(0);
   }
 
-  titleSign.update(effDt, game.phase !== 'title', scrollSpeed);
   heroTruck.root.position.set(game.truckX, 0, game.truckZ);
   heroTruck.root.visible = game.truckZ < 240 && game.truckZ > -30;
   heroTruck.update(effDt, speedMag, game.simTime, game.tailgateAngle, game.truckBumpOffset);
@@ -1038,13 +1100,15 @@ function animate(now: number): void {
   if (game.phase === 'playing' && !game.isAirborne) {
     sprayEmitTimer -= rawDt;
     if (sprayEmitTimer <= 0) {
-      sprayEmitTimer = game.slideBlend > 0.3 || game.isSkidding ? 0.032 : 0.095;
-      particles.emitSplash(game.pigX, 0.04, game.pigZ + 0.35, game.slideBlend > 0.3 || game.isSkidding ? 5 : 2, 0.28, false);
+      sprayEmitTimer = game.isInPuddle ? 0.022 : (game.slideBlend > 0.3 || game.isSkidding ? 0.032 : 0.095);
+      const sprayCount = game.isInPuddle ? 8 : (game.slideBlend > 0.3 || game.isSkidding ? 5 : 2);
+      particles.emitSplash(game.pigX, 0.04, game.pigZ + 0.35, sprayCount, game.isInPuddle ? 0.56 : 0.28, false);
     }
     sweatEmitTimer -= rawDt;
     if (sweatEmitTimer <= 0) {
-      sweatEmitTimer = 0.24;
-      particles.emitSweat(game.pigX, game.pigY + 0.45, game.pigZ, 2);
+      // Sunny heat sweat buff -> extra visible sweat droplets!
+      sweatEmitTimer = activeWeatherId === 'sunny' ? 0.11 : 0.24;
+      particles.emitSweat(game.pigX, game.pigY + 0.45, game.pigZ, activeWeatherId === 'sunny' ? 4 : 2);
     }
   }
 
@@ -1061,7 +1125,8 @@ function animate(now: number): void {
   audio.setRumble(game.phase === 'gameover' ? 0.01 : game.phase === 'title' ? 0.045 : 0.06, 46 + speedMag * 1.15);
 
   road.renderReflection(renderer, scene, camera, app.clientWidth || window.innerWidth, app.clientHeight || window.innerHeight);
-  if (composer) composer.render();
+  const needComposer = composer && (quality.enableBloom || activeStyle === 'comic' || impactTimer > 0);
+  if (needComposer) composer!.render();
   else renderer.render(scene, camera);
 
   updateHUD(rawDt);
@@ -1107,20 +1172,19 @@ requestAnimationFrame(animate);
   stageGameplay: (weightKg: number, meters: number, closeCount: number, xPos = -1.6, slide = false) => {
     particles.clearBursts();
     gameoverEl.classList.remove('visible');
-    pauseOverlay.classList.remove('visible');
+    openSettingsDrawer(false);
     titleOverlay.classList.add('hidden');
     game.forcePlaying(weightKg, meters);
     game.closeCount = closeCount;
     game.pigX = xPos;
     game.slideTimer = slide ? 0.8 : 0;
     game.slideBlend = slide ? 1 : 0;
-    titleSign.root.visible = false;
     clearAllObstacles();
-    // Place vehicles organically off-center to showcase continuous free-roam gap threading!
+    // Real motorway traffic pack: semi, sedan, van, SUV (NO roadblock/cone spam!)
     const o1 = acquireObstacle('semi', -1.55, -17, 2);
     const o2 = acquireObstacle('sedan', 1.85, -12, 1);
     const o3 = acquireObstacle('van', -4.9, -26, 3);
-    const o4 = acquireObstacle('barrier', 5.1, -14, 4);
+    const o4 = acquireObstacle('sedan', 5.0, -21, 4);
     obstacles.push(o1, o2, o3, o4);
     scene.add(o1.mesh, o2.mesh, o3.mesh, o4.mesh);
     syncBodyStateClass();

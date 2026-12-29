@@ -62,17 +62,23 @@ function createSoftDotTexture(): CanvasTexture {
 }
 
 function createComicDotTexture(): CanvasTexture {
+  // Dry-brush angular ink splatter / jagged shard alpha mask (ZERO ping-pong circles!)
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = 64;
+  c.height = 64;
   const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 128, 128);
-  ctx.beginPath();
-  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.clearRect(0, 0, 64, 64);
   ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(10, 26);
+  ctx.lineTo(38, 8);
+  ctx.lineTo(54, 24);
+  ctx.lineTo(42, 52);
+  ctx.lineTo(14, 46);
+  ctx.closePath();
   ctx.fill();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = '#161026';
+  ctx.strokeStyle = 'rgba(18,12,24,0.65)';
+  ctx.lineWidth = 2;
   ctx.stroke();
   const tex = new CanvasTexture(c);
   tex.needsUpdate = true;
@@ -277,8 +283,8 @@ export class HighwayParticles {
     );
     this.burstMat.map = isComic ? this.comicDotTex : this.realDotTex;
     this.burstMat.blending = isComic ? NormalBlending : AdditiveBlending;
-    this.burstMat.size = isComic ? 0.24 : 0.17;
-    this.burstMat.opacity = isComic ? 0.88 : 0.48;
+    this.burstMat.size = isComic ? 0.16 : 0.17;
+    this.burstMat.opacity = isComic ? 0.85 : 0.48;
     this.burstMat.needsUpdate = true;
   }
 
@@ -384,23 +390,25 @@ export class HighwayParticles {
   }
 
   update(dt: number, speed: number): void {
-    // Update falling rain streaks / crosswind / sunny dust motes
-    const fallSpeed = this.rainSpeed;
-    const zPush = speed * (this.precipMode === 'rain' ? 0.65 : 0.25);
-    const xPush = this.rainWindX;
-    for (let i = 0; i < this.rainCount; i++) {
-      const idx = i * 6;
-      this.rainPos[idx] += xPush * dt;
-      this.rainPos[idx + 3] += xPush * dt;
-      this.rainPos[idx + 1] -= fallSpeed * dt;
-      this.rainPos[idx + 4] -= fallSpeed * dt;
-      this.rainPos[idx + 2] += zPush * dt;
-      this.rainPos[idx + 5] += zPush * dt;
-      if (this.rainPos[idx + 1] < 0 || this.rainPos[idx + 2] > 24 || this.rainPos[idx + 2] < -72 || Math.abs(this.rainPos[idx]) > 22) {
-        this.resetRainDrop(i, false);
+    // Skip rain vertex loop completely in dry sunny weather!
+    if (this.rainLines.visible) {
+      const fallSpeed = this.rainSpeed;
+      const zPush = speed * (this.precipMode === 'rain' ? 0.65 : 0.25);
+      const xPush = this.rainWindX;
+      for (let i = 0; i < this.rainCount; i++) {
+        const idx = i * 6;
+        this.rainPos[idx] += xPush * dt;
+        this.rainPos[idx + 3] += xPush * dt;
+        this.rainPos[idx + 1] -= fallSpeed * dt;
+        this.rainPos[idx + 4] -= fallSpeed * dt;
+        this.rainPos[idx + 2] += zPush * dt;
+        this.rainPos[idx + 5] += zPush * dt;
+        if (this.rainPos[idx + 1] < 0 || this.rainPos[idx + 2] > 24 || this.rainPos[idx + 2] < -72 || Math.abs(this.rainPos[idx]) > 22) {
+          this.resetRainDrop(i, false);
+        }
       }
+      this.rainLines.geometry.attributes.position.needsUpdate = true;
     }
-    this.rainLines.geometry.attributes.position.needsUpdate = true;
 
     // Update burst particles
     for (let i = this.bursts.length - 1; i >= 0; i--) {

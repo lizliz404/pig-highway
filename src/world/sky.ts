@@ -10,7 +10,6 @@ import {
   BackSide,
   Color,
   DoubleSide,
-  EquirectangularReflectionMapping,
   Group,
   IcosahedronGeometry,
   Mesh,
@@ -23,7 +22,6 @@ import {
   ShapeGeometry,
   SphereGeometry,
   Vector3,
-  type DataTexture,
   type WebGLRenderer,
 } from 'three';
 import type { ArtStyle } from './style';
@@ -39,7 +37,6 @@ export class TwilightSky {
 
   private readonly pmrem: PMREMGenerator;
   private readonly envCache = new Map<string, ReturnType<PMREMGenerator['fromScene']>>();
-  private hdriEnv: ReturnType<PMREMGenerator['fromEquirectangular']> | null = null;
 
   private readonly cloudGroup = new Group();
   private readonly cloudLitMat: ShaderMaterial;
@@ -51,14 +48,10 @@ export class TwilightSky {
   private style: ArtStyle = 'real';
   private activePreset: WeatherPreset;
 
-  constructor(scene: Scene, renderer: WebGLRenderer, initialPreset: WeatherPreset, hdriTex?: DataTexture) {
+  constructor(scene: Scene, renderer: WebGLRenderer, initialPreset: WeatherPreset) {
     this.activePreset = initialPreset;
     this.pmrem = new PMREMGenerator(renderer);
     this.pmrem.compileEquirectangularShader();
-    if (hdriTex) {
-      hdriTex.mapping = EquirectangularReflectionMapping;
-      this.hdriEnv = this.pmrem.fromEquirectangular(hdriTex);
-    }
 
     const geo = new SphereGeometry(380, 48, 28);
 
@@ -468,13 +461,7 @@ export class TwilightSky {
       return;
     }
 
-    // REAL mode: photographic overcast twilight HDRI PMREM for dusk/storm/fog, cached procedural for sunny!
-    if (this.hdriEnv && preset.id !== 'sunny') {
-      scene.environment = this.hdriEnv.texture;
-      scene.environmentIntensity = preset.envIntensity * (preset.id === 'storm' ? 0.85 : 1.25);
-      return;
-    }
-
+    // REAL mode: cached procedural 7-octave sky PMREM IBL (zero HDRI download, ~8ms bake!)
     let cached = this.envCache.get(preset.id);
     if (!cached) {
       const envScene = new Scene();

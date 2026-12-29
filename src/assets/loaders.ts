@@ -1,21 +1,21 @@
 /**
- * Thin CC0 Asset Loader (`src/assets/loaders.ts`).
- * Reuses Three.js built-in GLTFLoader + MeshoptDecoder + KTX2Loader + RGBELoader + TextureLoader.
- * Zero custom decoders, zero CDN calls — loads directly from `./assets/` & `./basis/`.
+ * Lean Progressive CC0 Asset Loader (`src/assets/loaders.ts`).
+ * - ZERO HDRI download (procedural 7-octave sky + PMREM bakes locally in ~8ms at 0 KB!).
+ * - ZERO KTX2/Basis WASM transcoder (all GLBs now use native browser `EXT_texture_webp`!).
+ * - Progressive 2-stage non-blocking boot:
+ *   1. `loadPriorityAssets()` -> `pig.glb` (269 KB) + `semi.glb` (248 KB) = ~517 KB!
+ *   2. `loadBackgroundAssets()` -> streams `sedan`, `suv`, `van` + PBR asphalt/concrete maps silently!
  */
 import {
+  CanvasTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
   RepeatWrapping,
   SRGBColorSpace,
   TextureLoader,
-  type DataTexture,
   type Texture,
-  type WebGLRenderer,
 } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export interface RoadPbrMaps {
@@ -24,17 +24,17 @@ export interface RoadPbrMaps {
   rough: Texture;
 }
 
-export interface HighwayAssets {
+export interface PriorityAssets {
   pig: GLTF;
+  semi: GLTF;
+}
+
+export interface BackgroundAssets {
   sedan: GLTF;
   suv: GLTF;
   van: GLTF;
-  semi: GLTF;
-  pickup: GLTF;
-  cone: GLTF;
   asphalt: RoadPbrMaps;
   concrete: RoadPbrMaps;
-  twilightHdri: DataTexture;
 }
 
 function configureMap(tex: Texture, srgb: boolean, repeatX = 1, repeatY = 1): Texture {
@@ -50,66 +50,80 @@ function configureMap(tex: Texture, srgb: boolean, repeatX = 1, repeatY = 1): Te
   return tex;
 }
 
-export async function loadHighwayAssets(renderer: WebGLRenderer): Promise<HighwayAssets> {
-  const ktx2 = new KTX2Loader()
-    .setTranscoderPath('./basis/')
-    .detectSupport(renderer);
+/** Tiny synchronous 64×64 procedural PBR placeholder so the wet motorway renders on Frame 1 (<50ms)! */
+export function createFallbackPbrMaps(baseHex = '#3a3d42'): RoadPbrMaps {
+  const mk = (fill: string, srgb: boolean) => {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 420; i++) {
+      const v = srgb ? 48 + ((i * 37) % 36) : 120 + ((i * 53) % 24);
+      ctx.fillStyle = srgb ? `rgb(${v},${v},${v + 2})` : `rgb(${v},${v},255)`;
+      ctx.fillRect((i * 19) % 64, (i * 29) % 64, 2, 2);
+    }
+    const tex = new CanvasTexture(c);
+    return configureMap(tex, srgb, 1, 1);
+  };
+  return {
+    diff: mk(baseHex, true),
+    nor: mk('#8080ff', false),
+    rough: mk('#999999', false),
+  };
+}
 
-  const gltfLoader = new GLTFLoader()
-    .setMeshoptDecoder(MeshoptDecoder)
-    .setKTX2Loader(ktx2);
+let sharedLoader: GLTFLoader | null = null;
+function getGltfLoader(): GLTFLoader {
+  if (!sharedLoader) {
+    sharedLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  }
+  return sharedLoader;
+}
 
+export async function loadPriorityAssets(): Promise<PriorityAssets> {
+  const gltfLoader = getGltfLoader();
+  const [pig, semi] = await Promise.all([
+    gltfLoader.loadAsync('./assets/models/pig.glb'),
+    gltfLoader.loadAsync('./assets/models/semi.glb'),
+  ]);
+  return { pig, semi };
+}
+
+export async function loadBackgroundAssets(): Promise<BackgroundAssets> {
+  const gltfLoader = getGltfLoader();
   const texLoader = new TextureLoader();
-  const rgbeLoader = new RGBELoader();
-
   const loadTex = (url: string, srgb: boolean, rx = 1, ry = 1) =>
     texLoader.loadAsync(url).then((t) => configureMap(t, srgb, rx, ry));
 
   const [
-    pig,
     sedan,
     suv,
     van,
-    semi,
-    pickup,
-    cone,
     asphaltDiff,
     asphaltNor,
     asphaltRough,
     concreteDiff,
     concreteNor,
     concreteRough,
-    twilightHdri,
   ] = await Promise.all([
-    gltfLoader.loadAsync('./assets/models/pig.glb'),
     gltfLoader.loadAsync('./assets/models/sedan.glb'),
     gltfLoader.loadAsync('./assets/models/suv.glb'),
     gltfLoader.loadAsync('./assets/models/van.glb'),
-    gltfLoader.loadAsync('./assets/models/semi.glb'),
-    gltfLoader.loadAsync('./assets/models/pickup.glb'),
-    gltfLoader.loadAsync('./assets/models/cone.glb'),
     loadTex('./assets/pbr/asphalt_diff.webp', true, 1, 1),
     loadTex('./assets/pbr/asphalt_nor.webp', false, 1, 1),
     loadTex('./assets/pbr/asphalt_rough.webp', false, 1, 1),
     loadTex('./assets/pbr/concrete_diff.webp', true, 6, 1),
     loadTex('./assets/pbr/concrete_nor.webp', false, 6, 1),
     loadTex('./assets/pbr/concrete_rough.webp', false, 6, 1),
-    rgbeLoader.loadAsync('./assets/hdri/evening_road_01_puresky_1k.hdr'),
   ]);
 
-  // Pre-dispose worker only after all GLTF BasisU textures are transcoded
-  ktx2.dispose();
-
   return {
-    pig,
     sedan,
     suv,
     van,
-    semi,
-    pickup,
-    cone,
     asphalt: { diff: asphaltDiff, nor: asphaltNor, rough: asphaltRough },
     concrete: { diff: concreteDiff, nor: concreteNor, rough: concreteRough },
-    twilightHdri,
   };
 }
