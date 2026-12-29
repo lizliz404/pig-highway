@@ -1,26 +1,31 @@
 /**
- * Moody Overcast Twilight Sky + Volumetric fBM Storm Clouds + PMREMGenerator IBL (`src/world/sky.ts`).
- * Creates the rich amber-horizon-meets-storm-slate mood so wet asphalt puddles glow with cinema color.
+ * Dynamic Weather-Aware Sky Dome + Volumetric fBM Clouds + PMREMGenerator IBL (`src/world/sky.ts`).
+ * Seamlessly swaps between Storm, Wet Twilight, Blazing Sunny Day, and Foggy Dawn!
  */
 import {
   BackSide,
   Color,
+  Mesh,
   PMREMGenerator,
   Scene,
   ShaderMaterial,
   SphereGeometry,
-  Mesh,
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import type { WeatherPreset } from './weather';
 
 export class TwilightSky {
   readonly mesh: Mesh;
   readonly material: ShaderMaterial;
-  readonly fogColor = new Color('#262834');
   readonly sunDir = new Vector3(0.08, 0.14, -1.0).normalize();
+  private pmrem: PMREMGenerator;
+  private envRT: ReturnType<PMREMGenerator['fromScene']> | null = null;
 
-  constructor(scene: Scene, renderer: WebGLRenderer) {
+  constructor(scene: Scene, renderer: WebGLRenderer, initialPreset: WeatherPreset) {
+    this.pmrem = new PMREMGenerator(renderer);
+    this.pmrem.compileEquirectangularShader();
+
     const geo = new SphereGeometry(380, 48, 28);
     this.material = new ShaderMaterial({
       side: BackSide,
@@ -29,10 +34,15 @@ export class TwilightSky {
       uniforms: {
         uTime: { value: 0 },
         uSunDir: { value: this.sunDir.clone() },
-        uZenith: { value: new Color('#0c1322') },
-        uMidSky: { value: new Color('#232a3e') },
-        uHorizon: { value: new Color('#5c4138') },
-        uAmberGlow: { value: new Color('#ff8e3c') },
+        uZenith: { value: new Color(initialPreset.skyZenith) },
+        uMidSky: { value: new Color(initialPreset.skyMid) },
+        uHorizon: { value: new Color(initialPreset.skyHorizon) },
+        uAmberGlow: { value: new Color(initialPreset.skySunGlow) },
+        uCloudCoverage: { value: initialPreset.cloudCoverage },
+        uCloudDark: { value: new Vector3(...initialPreset.cloudDarkColor) },
+        uCloudLit: { value: new Vector3(...initialPreset.cloudLitColor) },
+        uRoseBand: { value: initialPreset.roseBandStrength },
+        uLightning: { value: 0.0 },
       },
       vertexShader: /* glsl */ `
         varying vec3 vDir;
@@ -48,6 +58,11 @@ export class TwilightSky {
         uniform vec3 uMidSky;
         uniform vec3 uHorizon;
         uniform vec3 uAmberGlow;
+        uniform float uCloudCoverage;
+        uniform vec3 uCloudDark;
+        uniform vec3 uCloudLit;
+        uniform float uRoseBand;
+        uniform float uLightning;
         varying vec3 vDir;
 
         float hash(vec2 p) {
@@ -81,42 +96,43 @@ export class TwilightSky {
           vec3 d = normalize(vDir);
           float h = clamp(d.y, 0.0, 1.0);
 
-          // Base moody twilight gradient
-          vec3 col = mix(uHorizon, uMidSky, smoothstep(0.0, 0.28, h));
-          col = mix(col, uZenith, smoothstep(0.22, 0.85, h));
+          vec3 col = mix(uHorizon, uMidSky, smoothstep(0.0, 0.30, h));
+          col = mix(col, uZenith, smoothstep(0.24, 0.88, h));
 
-          // Warm amber sunset band directly ahead along highway (-Z)
           float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-          float horizonBand = exp(-abs(d.y - 0.05) * 9.5);
-          col += uAmberGlow * (pow(sunDot, 5.0) * 0.62 + pow(sunDot, 24.0) * 0.85) * (0.45 + 0.55 * horizonBand);
-          col += vec3(0.42, 0.22, 0.14) * horizonBand * smoothstep(-0.2, 0.9, -d.z) * 0.55;
+          float horizonBand = exp(-abs(d.y - 0.06) * 9.0);
+          col += uAmberGlow * (pow(sunDot, 5.0) * 0.42 + pow(sunDot, 28.0) * 0.92) * (0.4 + 0.6 * horizonBand);
 
-          // Subtle rose/magenta dusk band
-          float roseBand = exp(-abs(d.y - 0.16) * 10.0) * smoothstep(-0.4, 0.8, -d.z);
-          col += vec3(0.28, 0.11, 0.18) * roseBand * 0.55;
+          // Optional twilight rose band
+          if (uRoseBand > 0.01) {
+            float rose = exp(-abs(d.y - 0.16) * 10.0) * smoothstep(-0.4, 0.8, -d.z);
+            col += vec3(0.28, 0.11, 0.18) * rose * uRoseBand;
+          }
 
-          // Volumetric drifting storm-cloud deck
+          // Volumetric drifting cloud deck (sparse bright cumulus on Sunny, thick overcast on Storm/Fog!)
           if (d.y > 0.01) {
-            vec2 cloudUv = d.xz / (d.y + 0.16);
-            cloudUv *= 1.35;
+            vec2 cloudUv = d.xz / (d.y + 0.16) * 1.35;
             vec2 drift = vec2(uTime * 0.008, uTime * 0.016);
             float n1 = fbm(cloudUv + drift);
             float n2 = fbm(cloudUv * 2.1 - drift * 0.7 + vec2(3.1, 1.7));
-            float cloud = smoothstep(0.36, 0.78, n1 * 0.72 + n2 * 0.35);
+            float lowEdge = mix(0.62, 0.24, uCloudCoverage);
+            float highEdge = mix(0.86, 0.68, uCloudCoverage);
+            float cloud = smoothstep(lowEdge, highEdge, n1 * 0.72 + n2 * 0.34);
 
-            // Silver/amber cloud under-rim lit by setting sun
-            float rim = smoothstep(0.35, 0.82, n1) * (1.0 - smoothstep(0.55, 0.95, n2));
-            vec3 cloudDark = vec3(0.06, 0.08, 0.13);
-            vec3 cloudLit = mix(vec3(0.34, 0.28, 0.33), uAmberGlow * 1.15, pow(sunDot, 3.0) * 0.85 + 0.15);
-            vec3 cloudCol = mix(cloudDark, cloudLit, rim * (0.4 + 0.6 * pow(sunDot, 1.6)));
+            float rim = smoothstep(lowEdge, highEdge + 0.1, n1) * (1.0 - smoothstep(0.55, 0.95, n2));
+            vec3 lit = mix(uCloudLit, uAmberGlow * 1.15, pow(sunDot, 3.0) * 0.55);
+            vec3 cloudCol = mix(uCloudDark, lit, rim * (0.45 + 0.55 * pow(sunDot, 1.5)));
 
-            float cloudFade = smoothstep(0.01, 0.18, d.y) * (1.0 - smoothstep(0.75, 1.0, d.y) * 0.15);
-            col = mix(col, cloudCol, cloud * cloudFade * 0.82);
+            // Lightning internal cloud flash
+            cloudCol += vec3(0.58, 0.72, 1.0) * uLightning * (0.4 + 0.6 * rim);
+
+            float cloudFade = smoothstep(0.01, 0.16, d.y);
+            col = mix(col, cloudCol, cloud * cloudFade * mix(0.65, 0.90, uCloudCoverage));
           } else {
-            // Ground hemisphere reflection base
-            col = mix(col, vec3(0.05, 0.06, 0.09), smoothstep(0.0, -0.18, d.y));
+            col = mix(col, uHorizon * 0.22, smoothstep(0.0, -0.18, d.y));
           }
 
+          col += vec3(0.32, 0.42, 0.62) * uLightning * 0.35;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -126,22 +142,36 @@ export class TwilightSky {
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
 
-    // Bake PMREM environment map from a mini sky-only scene so chrome bumpers, wet pig skin & windshields reflect dusk sky
-    this.bakeIBL(scene, renderer);
+    this.applyWeather(scene, initialPreset);
   }
 
-  private bakeIBL(scene: Scene, renderer: WebGLRenderer): void {
-    const pmrem = new PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
+  applyWeather(scene: Scene, preset: WeatherPreset): void {
+    this.sunDir.set(...preset.sunDir).normalize();
+    this.material.uniforms.uSunDir.value.copy(this.sunDir);
+    this.material.uniforms.uZenith.value.setHex(preset.skyZenith);
+    this.material.uniforms.uMidSky.value.setHex(preset.skyMid);
+    this.material.uniforms.uHorizon.value.setHex(preset.skyHorizon);
+    this.material.uniforms.uAmberGlow.value.setHex(preset.skySunGlow);
+    this.material.uniforms.uCloudCoverage.value = preset.cloudCoverage;
+    this.material.uniforms.uCloudDark.value.set(...preset.cloudDarkColor);
+    this.material.uniforms.uCloudLit.value.set(...preset.cloudLitColor);
+    this.material.uniforms.uRoseBand.value = preset.roseBandStrength;
+    this.material.uniforms.uLightning.value = 0.0;
+
+    // Re-bake PMREM environment map for chrome, windshields & wet pig clearcoat
+    if (this.envRT) this.envRT.dispose();
     const envScene = new Scene();
     const envGeo = new SphereGeometry(12, 24, 16);
     const envMesh = new Mesh(envGeo, this.material);
     envScene.add(envMesh);
-    const envRT = pmrem.fromScene(envScene, 0.03);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.72;
+    this.envRT = this.pmrem.fromScene(envScene, 0.03);
+    scene.environment = this.envRT.texture;
+    scene.environmentIntensity = preset.envIntensity;
     envGeo.dispose();
-    pmrem.dispose();
+  }
+
+  setLightning(amount: number): void {
+    this.material.uniforms.uLightning.value = amount;
   }
 
   update(dt: number, camPos: Vector3): void {

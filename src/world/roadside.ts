@@ -216,44 +216,36 @@ export class HighwayRoadside {
   update(dt: number, speed: number): void {
     const dz = speed * dt;
 
-    // Posts wrap tightly every 8m
+    // Bidirectional wrap for seamless 180° truck-chase -> oncoming-traffic transition!
     this.postsGroup.position.z += dz;
-    if (this.postsGroup.position.z >= 8) {
-      this.postsGroup.position.z -= 8;
-    }
+    while (this.postsGroup.position.z >= 8) this.postsGroup.position.z -= 8;
+    while (this.postsGroup.position.z < -8) this.postsGroup.position.z += 8;
 
-    // Streetlights wrap smoothly
     for (const lamp of this.lampGroups) {
       lamp.position.z += dz;
-      if (lamp.position.z > 34) {
-        lamp.position.z -= this.totalLampSpan;
-      }
+      if (lamp.position.z > 34) lamp.position.z -= this.totalLampSpan;
+      else if (lamp.position.z < 34 - this.totalLampSpan) lamp.position.z += this.totalLampSpan;
     }
 
-    // Gantries
     const gSpan = GANTRY_SPACING * this.gantryGroups.length;
     for (const g of this.gantryGroups) {
       g.position.z += dz;
-      if (g.position.z > 30) {
-        g.position.z -= gSpan;
-      }
+      if (g.position.z > 30) g.position.z -= gSpan;
+      else if (g.position.z < 30 - gSpan) g.position.z += gSpan;
     }
 
-    // Billboards
     const bSpan = BILLBOARD_SPACING * this.billboardGroups.length;
     for (const b of this.billboardGroups) {
       b.position.z += dz;
-      if (b.position.z > 30) {
-        b.position.z -= bSpan;
-      }
+      if (b.position.z > 30) b.position.z -= bSpan;
+      else if (b.position.z < 30 - bSpan) b.position.z += bSpan;
     }
 
-    // Distant twilight trees
+    const tSpan = 24 * 14;
     for (const t of this.treeGroups) {
       t.position.z += dz;
-      if (t.position.z > 30) {
-        t.position.z -= 24 * 14;
-      }
+      if (t.position.z > 30) t.position.z -= tSpan;
+      else if (t.position.z < 30 - tSpan) t.position.z += tSpan;
     }
   }
 

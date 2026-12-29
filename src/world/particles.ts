@@ -75,6 +75,12 @@ export class HighwayParticles {
   private readonly splashRing: Mesh;
   private splashRingLife = 0;
 
+  // Dynamic weather particle settings
+  private precipMode: 'rain' | 'dust' | 'mist' = 'rain';
+  private rainWindX = 0.22;
+  private rainSpeed = 24.0;
+  private splashColor: [number, number, number] = [0.72, 0.88, 1.0];
+
   constructor(scene: Scene, rainCount: number, maxBursts: number) {
     this.rainCount = rainCount;
     this.maxBursts = maxBursts;
@@ -133,18 +139,35 @@ export class HighwayParticles {
     scene.add(this.splashRing);
   }
 
+  applyWeather(
+    mode: 'rain' | 'dust' | 'mist',
+    opacity: number,
+    windX: number,
+    fallSpeed: number,
+    splashColor: [number, number, number],
+  ): void {
+    this.precipMode = mode;
+    this.rainWindX = windX;
+    this.rainSpeed = fallSpeed;
+    this.splashColor = splashColor;
+    this.rainLines.visible = mode !== 'dust';
+    const rm = this.rainLines.material as LineBasicMaterial;
+    rm.opacity = opacity;
+    rm.color.setHex(mode === 'dust' ? 0xffe8b8 : mode === 'mist' ? 0xd8e4ea : 0xaec4db);
+  }
+
   private resetRainDrop(i: number, randomY: boolean): void {
-    const x = (Math.random() - 0.5) * 32;
+    const x = (Math.random() - 0.5) * 34;
     const y = randomY ? Math.random() * 18 : 16 + Math.random() * 4;
-    const z = -65 + Math.random() * 76;
-    const len = 0.75 + Math.random() * 0.65;
+    const z = -65 + Math.random() * 88;
+    const len = this.precipMode === 'rain' ? (0.75 + Math.random() * 0.72) : this.precipMode === 'dust' ? 0.14 : 0.28;
     const idx = i * 6;
     this.rainPos[idx] = x;
     this.rainPos[idx + 1] = y;
     this.rainPos[idx + 2] = z;
-    this.rainPos[idx + 3] = x + 0.04;
+    this.rainPos[idx + 3] = x + this.rainWindX * 0.16;
     this.rainPos[idx + 4] = y - len;
-    this.rainPos[idx + 5] = z + 0.45;
+    this.rainPos[idx + 5] = z + (this.precipMode === 'rain' ? 0.45 : 0.08);
   }
 
   emitSplash(x: number, y: number, z: number, count: number, power = 1.0, showRing = false): void {
@@ -156,12 +179,12 @@ export class HighwayParticles {
         x: x + (Math.random() - 0.5) * 0.5,
         y: y + 0.08,
         z: z + (Math.random() - 0.5) * 0.4,
-        vx: Math.cos(ang) * spd,
+        vx: Math.cos(ang) * spd + this.rainWindX * 0.45,
         vy: (2.2 + Math.random() * 5.2) * power,
         vz: Math.sin(ang) * spd + 3.2,
-        r: 0.72, g: 0.88, b: 1.0,
+        r: this.splashColor[0], g: this.splashColor[1], b: this.splashColor[2],
         life: 0, maxLife: 0.35 + Math.random() * 0.42,
-        gravity: 15.5,
+        gravity: this.precipMode === 'dust' ? 9.5 : 15.5,
       });
     }
     if (showRing) {
@@ -206,16 +229,19 @@ export class HighwayParticles {
   }
 
   update(dt: number, speed: number): void {
-    // Update falling rain streaks
-    const fallSpeed = 24.0;
-    const zPush = speed * 0.65;
+    // Update falling rain streaks / crosswind / sunny dust motes
+    const fallSpeed = this.rainSpeed;
+    const zPush = speed * (this.precipMode === 'rain' ? 0.65 : 0.25);
+    const xPush = this.rainWindX;
     for (let i = 0; i < this.rainCount; i++) {
       const idx = i * 6;
+      this.rainPos[idx] += xPush * dt;
+      this.rainPos[idx + 3] += xPush * dt;
       this.rainPos[idx + 1] -= fallSpeed * dt;
       this.rainPos[idx + 4] -= fallSpeed * dt;
       this.rainPos[idx + 2] += zPush * dt;
       this.rainPos[idx + 5] += zPush * dt;
-      if (this.rainPos[idx + 1] < 0 || this.rainPos[idx + 2] > 12) {
+      if (this.rainPos[idx + 1] < 0 || this.rainPos[idx + 2] > 24 || this.rainPos[idx + 2] < -72 || Math.abs(this.rainPos[idx]) > 22) {
         this.resetRainDrop(i, false);
       }
     }

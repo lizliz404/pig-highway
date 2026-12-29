@@ -16,7 +16,8 @@ import { createHighwaySignTexture, createYellowSignTexture } from '../view/textu
 
 export class TitleHighwaySign {
   readonly root = new Group();
-  private readonly initialZ = -18.5;
+  // Positioned ahead of the Title truck along +Z, rotated PI so its face looks back toward -Z camera!
+  private readonly initialZ = 18.5;
 
   constructor(scene: Scene) {
     const steelMat = new MeshStandardMaterial({ color: 0x3b424c, roughness: 0.45, metalness: 0.72 });
@@ -34,7 +35,7 @@ export class TitleHighwaySign {
     this.root.add(beam);
 
     // Main interstate green title sign ("HIGHWAY PIG" / "DROP & RUN ↑")
-    const mainTex = createHighwaySignTexture('HIGHWAY PIG', '140 KG → 55 KG · DROP & RUN ↑', 'EXIT 140');
+    const mainTex = createHighwaySignTexture('HIGHWAY PIG', '140 KG → 52 KG · DROP & RUN ↑', 'EXIT 140');
     const mainFaceMat = new MeshStandardMaterial({
       map: mainTex,
       emissiveMap: mainTex,
@@ -72,6 +73,7 @@ export class TitleHighwaySign {
     this.root.add(warnSign);
 
     this.root.position.set(0, 0, this.initialZ);
+    this.root.rotation.y = Math.PI; // faces -Z toward camera behind truck's rear bumper!
     scene.add(this.root);
   }
 
@@ -80,15 +82,15 @@ export class TitleHighwaySign {
     this.root.visible = true;
   }
 
-  update(dt: number, isLeaving: boolean, speed: number): void {
+  update(dt: number, isLeaving: boolean, scrollSpeed: number): void {
     if (!isLeaving) {
       this.root.position.z = this.initialZ;
       this.root.visible = true;
       return;
     }
     if (this.root.visible) {
-      this.root.position.z += speed * dt;
-      if (this.root.position.z > 22) {
+      this.root.position.z += scrollSpeed * dt;
+      if (this.root.position.z < -26 || this.root.position.z > 48) {
         this.root.visible = false;
       }
     }

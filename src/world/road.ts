@@ -79,6 +79,10 @@ export class WetHighwayRoad {
         uLightsPosInt: { value: this.lightPosInt },
         uLightsCol: { value: this.lightColors },
         uPigPos: { value: new Vector3(0, 0, 0) },
+        uWetness: { value: 0.80 },
+        uRoadLightMult: { value: 1.0 },
+        uBaseBright: { value: 1.0 },
+        uPuddleThresh: { value: 0.45 },
       },
       vertexShader: /* glsl */ `
         uniform mat4 uTextureMatrix;
@@ -106,6 +110,10 @@ export class WetHighwayRoad {
         uniform vec4 uLightsPosInt[MAX_LIGHTS];
         uniform vec3 uLightsCol[MAX_LIGHTS];
         uniform vec3 uPigPos;
+        uniform float uWetness;
+        uniform float uRoadLightMult;
+        uniform float uBaseBright;
+        uniform float uPuddleThresh;
 
         varying vec3 vWorldPos;
         varying vec4 vReflectUv;
@@ -166,15 +174,15 @@ export class WetHighwayRoad {
                           + exp(-pow((laneLocal - 0.76) * 9.5, 2.0));
           tireTrack *= smoothstep(halfCarriage + 0.4, halfCarriage - 0.3, absX);
 
-          // Procedural fBM puddles (heavier near tire tracks & shoulders)
+          // Procedural fBM puddles (deep mirror in Storm/Twilight, nearly dry in Sunny!)
           float puddleField = fbm(vec2(roadUv.x * 0.22, roadUv.y * 0.075));
           float shoulderBias = smoothstep(halfCarriage - 1.2, halfCarriage + 1.8, absX) * 0.22;
-          float puddle = smoothstep(0.45, 0.63, puddleField + tireTrack * 0.14 + shoulderBias);
+          float puddle = smoothstep(uPuddleThresh, uPuddleThresh + 0.18, puddleField + tireTrack * 0.14 + shoulderBias) * clamp(uWetness * 1.15, 0.0, 1.0);
 
-          // Base dark moody rain-slicked obsidian asphalt (keeps headlights & pig popping!)
-          vec3 dryAsphalt = vec3(0.022, 0.024, 0.030) * (0.82 + grain * 0.36) * (0.85 + macroVar * 0.28);
-          vec3 wetAsphalt = vec3(0.008, 0.010, 0.014) * (0.9 + grain * 0.2);
-          vec3 albedo = mix(dryAsphalt, wetAsphalt, clamp(0.45 + puddle * 0.50 + tireTrack * 0.28, 0.0, 1.0));
+          // Base asphalt adapts cleanly between Storm obsidian wet & Sunny warm dry slate!
+          vec3 dryAsphalt = vec3(0.022, 0.024, 0.030) * uBaseBright * (0.82 + grain * 0.36) * (0.85 + macroVar * 0.28);
+          vec3 wetAsphalt = vec3(0.008, 0.010, 0.014) * mix(uBaseBright, 1.0, uWetness) * (0.9 + grain * 0.2);
+          vec3 albedo = mix(dryAsphalt, wetAsphalt, clamp(uWetness * 0.55 + puddle * 0.45 + tireTrack * 0.22 * uWetness, 0.0, 1.0));
 
           // Subtle gravel shoulder beyond carriage edge
           float onShoulder = smoothstep(halfCarriage + 0.15, halfCarriage + 0.6, absX);
@@ -225,14 +233,14 @@ export class WetHighwayRoad {
             reflectCol = reflectCol / (1.0 + reflectCol * 0.45);
           }
 
-          float reflWeight = mix(0.20 + tireTrack * 0.22, 0.88, puddle);
-          vec3 color = mix(albedo * 1.45, reflectCol * 0.82, clamp(fresnel * reflWeight * 1.25, 0.04, 0.78));
+          float reflWeight = mix(0.06 + uWetness * (0.18 + tireTrack * 0.20), 0.90, puddle);
+          vec3 color = mix(albedo * 1.45, reflectCol * 0.84, clamp(fresnel * reflWeight * 1.28, 0.02, 0.80));
 
-          // Crisp ambient twilight bounce so road markings are always clearly readable
-          color += albedo * 0.85;
+          // Crisp ambient sky bounce so road markings are readable in every weather!
+          color += albedo * mix(1.6, 0.82, uWetness);
 
-          // Controlled dynamic headlights, taillights & sodium streetlights (sexy wet GGX streaks, ZERO whiteout!)
-          float rough = mix(0.30 - tireTrack * 0.12, 0.065, puddle);
+          // Controlled dynamic headlights, taillights & sodium streetlights
+          float rough = mix(0.42 - uWetness * 0.14 - tireTrack * 0.10, 0.060, puddle);
           vec3 specAccum = vec3(0.0);
           for (int i = 0; i < MAX_LIGHTS; i++) {
             float lInt = uLightsPosInt[i].w;
@@ -244,14 +252,14 @@ export class WetHighwayRoad {
             vec3 H = normalize(L + V);
 
             float NdotL = max(dot(N, L), 0.0);
-            float atten = min(1.8, (lInt * 0.14) / (1.0 + distSq * 0.025));
-            color += albedo * uLightsCol[i] * NdotL * atten * 2.2;
+            float atten = min(1.8, (lInt * 0.14) / (1.0 + distSq * 0.025)) * uRoadLightMult;
+            color += albedo * uLightsCol[i] * NdotL * atten * 2.1;
 
             // Anisotropic wet-asphalt reflection ribbon along Z axis
             float hx = H.x / (rough * 0.65 + 0.028);
             float hz = H.z / (rough * 2.4 + 0.09);
             float streak = exp(-(hx * hx + hz * hz) * 2.4);
-            specAccum += uLightsCol[i] * streak * atten * (0.14 + puddle * 0.38 + tireTrack * 0.14);
+            specAccum += uLightsCol[i] * streak * atten * (0.06 + uWetness * 0.14 + puddle * 0.36 + tireTrack * 0.12);
           }
           // Soft shoulder clamp on accumulated headlight sheen so lanes never blow out to pure white
           color += specAccum / (1.0 + specAccum * 0.85);
@@ -273,7 +281,8 @@ export class WetHighwayRoad {
     });
 
     this.mesh = new Mesh(geo, this.material);
-    this.mesh.position.set(0, 0, -100);
+    this.mesh.position.set(0, 0, 0); // symmetric [-230, +230] for both +Z title truck & -Z oncoming play!
+    this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     scene.add(this.mesh);
 
@@ -309,6 +318,22 @@ export class WetHighwayRoad {
     for (let i = 0; i < MAX_ROAD_LIGHTS; i++) {
       this.lightPosInt[i].w = 0;
     }
+  }
+
+  applyWeather(
+    fogColorHex: number,
+    fogDensity: number,
+    wetness: number,
+    roadLightMult: number,
+    baseBright: number,
+    puddleThresh: number,
+  ): void {
+    this.material.uniforms.uFogColor.value.setHex(fogColorHex);
+    this.material.uniforms.uFogDensity.value = fogDensity;
+    this.material.uniforms.uWetness.value = wetness;
+    this.material.uniforms.uRoadLightMult.value = roadLightMult;
+    this.material.uniforms.uBaseBright.value = baseBright;
+    this.material.uniforms.uPuddleThresh.value = puddleThresh;
   }
 
   update(dt: number, speed: number, camPos: Vector3, pigPos: Vector3): void {
