@@ -174,10 +174,9 @@ export class WetHighwayRoad {
           float absX = abs(vWorldPos.x);
           float halfCarriage = uCarriageWidth * 0.5;
 
-          // Gritty procedural asphalt aggregate + tar cracks texture!
-          float texDetail = texture2D(uAsphaltTex, roadUv * 0.095).r;
-          float crackMask = smoothstep(0.32, 0.14, texDetail);
-          float grain = texDetail * 0.62 + noise(roadUv * 22.0) * 0.38;
+          // Fine mineral asphalt aggregate + worn longitudinal tire tracks (ZERO cartoon worm cracks!)
+          float texDetail = texture2D(uAsphaltTex, roadUv * 0.14).r;
+          float grain = texDetail * 0.68 + noise(roadUv * 26.0) * 0.32;
           float macroVar = fbm(roadUv * 0.075);
 
           // Worn damp tire ruts along each lane
@@ -192,10 +191,9 @@ export class WetHighwayRoad {
           float puddle = smoothstep(uPuddleThresh, uPuddleThresh + 0.17, puddleField + tireTrack * 0.16 + shoulderBias) * clamp(uWetness * 1.15, 0.0, 1.0);
 
           // Gritty dark weathered asphalt albedo
-          vec3 dryAsphalt = vec3(0.020, 0.022, 0.027) * uBaseBright * (0.76 + grain * 0.48) * (0.82 + macroVar * 0.32);
-          vec3 wetAsphalt = vec3(0.007, 0.009, 0.013) * mix(uBaseBright, 1.0, uWetness) * (0.85 + grain * 0.28);
+          vec3 dryAsphalt = vec3(0.021, 0.023, 0.028) * uBaseBright * (0.76 + grain * 0.46) * (0.84 + macroVar * 0.30);
+          vec3 wetAsphalt = vec3(0.007, 0.009, 0.013) * mix(uBaseBright, 1.0, uWetness) * (0.84 + grain * 0.28);
           vec3 albedo = mix(dryAsphalt, wetAsphalt, clamp(uWetness * 0.56 + puddle * 0.44 + tireTrack * 0.20 * uWetness, 0.0, 1.0));
-          albedo *= (1.0 - crackMask * 0.58 * (1.0 - puddle * 0.7));
 
           // Gritty gravel shoulder
           float onShoulder = smoothstep(halfCarriage + 0.12, halfCarriage + 0.55, absX);

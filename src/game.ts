@@ -1,7 +1,7 @@
 /**
- * Core Game State Machine, True Zero-Cut 180° Orbit Intro, Fair ETA-Solved Spawner (`src/game.ts`).
- * Includes `paused` state per `IA.md`, zero `pigZ` snap at tailgate exit,
- * roof-clearance tumble arc, and Tier-2 `barrier` / Tier-3 `sedan` vaulting!
+ * Core Game State Machine — TRUE CONTINUOUS FREE-ROAM MOTORWAY PHYSICS (`src/game.ts`).
+ * NO discrete 3-lane rail snapping! Player weaves continuously across `pigX ∈ [-7.2, +7.2]`
+ * using analog keyboard hold (`A/D`, `←/→`) or 1:1 mobile thumb glide (`touchTargetX`)!
  */
 import {
   CLOSE_CALL_POINTS,
@@ -11,7 +11,6 @@ import {
   INTRO_SLIDE_END,
   INTRO_TOTAL_DURATION,
   LANE_CENTERS,
-  LANE_COUNT,
   MIN_WEIGHT_KG,
   START_WEIGHT_KG,
   STORAGE_KEY,
@@ -22,7 +21,7 @@ import {
 } from './config';
 import {
   evaluateWeightPhysics,
-  stepLateralSpring,
+  stepContinuousLateral,
   type WeightPhysicsProfile,
 } from './sim/weightEngine';
 import type { ObstacleKind } from './world/traffic';
@@ -37,7 +36,7 @@ export interface PersistentBest {
 
 export interface SpawnCommand {
   kind: ObstacleKind;
-  lane: number;
+  x: number;
   z: number;
   seed: number;
 }
@@ -45,6 +44,7 @@ export interface SpawnCommand {
 export interface GameEvents {
   onBump?: () => void;
   onSplashImpact?: (x: number, z: number, power: number, ring: boolean) => void;
+  onGuardrailScrape?: (x: number) => void;
   onJump?: () => void;
   onSlide?: () => void;
   onCloseCall?: (points: number, tag: 'close' | 'under_semi' | 'vault', kgLost: number, x: number, y: number) => void;
@@ -77,7 +77,7 @@ function saveBest(b: PersistentBest): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(b));
   } catch {
-    // ignore quota errors
+    // ignore
   }
 }
 
@@ -89,13 +89,15 @@ export class PigGameState {
   screenShake = 0;
   flashAlpha = 0;
 
-  // Player pig kinematics
-  targetLane = 1;
+  // Continuous free-roam kinematics (ZERO lane snapping!)
   pigX = -2.25;
   pigY = 1.24;
   pigZ = 6.55;
   latVel = 0;
   vertVel = 0;
+  steerInput = 0;              // -1 .. +1 analog hold
+  touchTargetX: number | null = null; // 1:1 mobile thumb position across motorway!
+  isSkidding = false;
   isAirborne = false;
   slideTimer = 0;
   slideBlend = 0;
@@ -109,7 +111,7 @@ export class PigGameState {
   worldScrollSpeed = -19.5;
   lastMilestoneKg = START_WEIGHT_KG;
 
-  // Truck choreography state (driving toward +Z during title/intro!)
+  // Truck choreography state (+Z driving during Title/Intro)
   truckX = -2.25;
   truckZ = 8.4;
   tailgateAngle = 0;
@@ -122,7 +124,6 @@ export class PigGameState {
 
   private spawnTimer = 0.65;
   private spawnSeed = 17;
-  private lastLaneEta = [0, 0, 0, 0];
 
   best: PersistentBest = loadBest();
   events: GameEvents = {};
@@ -145,6 +146,8 @@ export class PigGameState {
     this.hitstopTimer = 0;
     this.screenShake = 0;
     this.flashAlpha = 0;
+    this.steerInput = 0;
+    this.touchTargetX = null;
     this.truckX = -2.25;
     this.truckZ = 8.4;
     this.tailgateAngle = 0;
@@ -163,14 +166,8 @@ export class PigGameState {
   }
 
   togglePause(): boolean {
-    if (this.phase === 'playing') {
-      this.phase = 'paused';
-      return true;
-    }
-    if (this.phase === 'paused') {
-      this.phase = 'playing';
-      return false;
-    }
+    if (this.phase === 'playing') { this.phase = 'paused'; return true; }
+    if (this.phase === 'paused') { this.phase = 'playing'; return false; }
     return false;
   }
 
@@ -190,12 +187,13 @@ export class PigGameState {
     this.weightKg = START_WEIGHT_KG;
     this.lastMilestoneKg = START_WEIGHT_KG;
     this.closeCount = 0;
-    this.targetLane = 1;
     this.pigX = -2.25;
     this.pigY = 1.24;
-    this.pigZ = 6.55; // exact deck exit — zero snap!
+    this.pigZ = 6.55;
     this.latVel = 0;
     this.vertVel = 0;
+    this.steerInput = 0;
+    this.touchTargetX = null;
     this.isAirborne = false;
     this.slideTimer = 0;
     this.slideBlend = 0;
@@ -208,7 +206,6 @@ export class PigGameState {
     this.currentSpeed = 19.5;
     this.worldScrollSpeed = -19.5;
     this.spawnTimer = 1.05;
-    this.lastLaneEta = [0, 0, 0, 0];
   }
 
   forcePlaying(weightKg = START_WEIGHT_KG, meters = 0): void {
@@ -217,12 +214,13 @@ export class PigGameState {
     this.meters = meters;
     this.weightKg = Math.max(MIN_WEIGHT_KG, Math.min(START_WEIGHT_KG, weightKg));
     this.lastMilestoneKg = Math.ceil(this.weightKg / 20) * 20;
-    this.targetLane = 1;
-    this.pigX = LANE_CENTERS[1];
+    this.pigX = -1.6;
     this.pigY = 0;
     this.pigZ = 0;
     this.latVel = 0;
     this.vertVel = 0;
+    this.steerInput = 0;
+    this.touchTargetX = null;
     this.isAirborne = false;
     this.slideTimer = 0;
     this.slideBlend = 0;
@@ -233,9 +231,12 @@ export class PigGameState {
     this.spawnTimer = 0.25;
   }
 
-  steer(deltaLane: number): void {
-    if (this.phase !== 'playing') return;
-    this.targetLane = Math.max(0, Math.min(LANE_COUNT - 1, this.targetLane + deltaLane));
+  setSteerInput(val: number): void {
+    this.steerInput = Math.max(-1, Math.min(1, val));
+  }
+
+  setTouchTargetX(x: number | null): void {
+    this.touchTargetX = x;
   }
 
   jump(): void {
@@ -265,7 +266,9 @@ export class PigGameState {
     if (this.phase !== 'playing') return;
     this.phase = 'gameover';
     this.screenShake = 0.85;
-    this.flashAlpha = 0.60;
+    this.flashAlpha = 0.55;
+    this.steerInput = 0;
+    this.touchTargetX = null;
 
     const m = Math.round(this.meters);
     if (m > this.best.bestMeters) this.best.bestMeters = m;
@@ -282,8 +285,8 @@ export class PigGameState {
     const burn = isSpecial ? WEIGHT_BURN_UNDER_SEMI : WEIGHT_BURN_CLOSE_CALL;
     this.closeCount += pts;
     this.burnWeight(burn);
-    this.screenShake = Math.max(this.screenShake, isSpecial ? 0.26 : 0.16);
-    this.hitstopTimer = Math.max(this.hitstopTimer, isSpecial ? 0.042 : 0.025);
+    this.screenShake = Math.max(this.screenShake, isSpecial ? 0.25 : 0.14);
+    this.hitstopTimer = Math.max(this.hitstopTimer, isSpecial ? 0.04 : 0.022);
     this.events.onCloseCall?.(pts, tag, burn, x, y);
   }
 
@@ -291,11 +294,11 @@ export class PigGameState {
     const prev = this.weightKg;
     this.weightKg = Math.max(MIN_WEIGHT_KG, this.weightKg - kg);
     const milestones: Array<{ kg: number; label: string }> = [
-      { kg: 120, label: '120 KG · LIGHTER!' },
-      { kg: 105, label: '105 KG · HURDLE UNLOCKED!' },
-      { kg: 90, label: '90 KG · FASTER!' },
-      { kg: 75, label: '75 KG · VAULT UNLOCKED!' },
-      { kg: 55, label: '55 KG · TURBO HOG!' },
+      { kg: 120, label: '120 KG · LIGHTER' },
+      { kg: 105, label: '105 KG · HURDLE UNLOCKED' },
+      { kg: 90, label: '90 KG · GRIP UP' },
+      { kg: 75, label: '75 KG · VAULT UNLOCKED' },
+      { kg: 55, label: '55 KG · TURBO HOG' },
     ];
     for (const ms of milestones) {
       if (prev > ms.kg && this.weightKg <= ms.kg && this.lastMilestoneKg > ms.kg) {
@@ -347,7 +350,7 @@ export class PigGameState {
         const bp = t / INTRO_BUMP_TIME;
         this.truckBumpOffset = Math.sin(bp * Math.PI * 2.2) * 0.22 * (1 - bp * 0.3);
         this.pigY = 1.24 + this.truckBumpOffset * 1.4;
-        this.pigZ = this.truckZ - 1.85; // exact 6.55 exit
+        this.pigZ = this.truckZ - 1.85;
         this.tailgateAngle = 0;
         this.orbitAngle = 0;
         this.worldScrollSpeed = -19.5;
@@ -365,7 +368,6 @@ export class PigGameState {
         this.truckZ = 8.4 + accelT * accelT * 20.0;
 
         if (t < INTRO_DROP_END) {
-          // Exact continuous tumble starting from pigZ = 6.55 (zero snap!) with roof-safe 2.19m apex!
           const p = (t - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME);
           this.pigZ = 6.55 * (1 - p);
           this.pigY = 1.24 * (1 - p) + Math.sin(p * Math.PI) * 0.95;
@@ -375,9 +377,9 @@ export class PigGameState {
         } else if (t < INTRO_SLIDE_END) {
           if (!this.introSplashFired) {
             this.introSplashFired = true;
-            this.screenShake = 0.50;
-            this.flashAlpha = 0.18;
-            this.events.onSplashImpact?.(this.pigX, 0, 1.32, true);
+            this.screenShake = 0.48;
+            this.flashAlpha = 0.16;
+            this.events.onSplashImpact?.(this.pigX, 0, 1.15, true);
           }
           const sp = (t - INTRO_DROP_END) / (INTRO_SLIDE_END - INTRO_DROP_END);
           this.pigY = 0;
@@ -403,8 +405,7 @@ export class PigGameState {
       if (t >= INTRO_TOTAL_DURATION) {
         this.phase = 'playing';
         this.orbitAngle = Math.PI;
-        this.targetLane = 1;
-        this.pigX = LANE_CENTERS[1];
+        this.pigX = -1.6;
         this.pigY = 0;
         this.pigZ = 0;
         this.currentSpeed = this.physics.forwardSpeed;
@@ -420,7 +421,7 @@ export class PigGameState {
       return dt;
     }
 
-    // Active playing loop
+    // Active continuous free-roam motorway loop!
     const prof = this.physics;
     this.currentSpeed = prof.forwardSpeed;
     this.worldScrollSpeed = this.currentSpeed;
@@ -430,10 +431,21 @@ export class PigGameState {
 
     if (this.truckZ < 280) this.truckZ += dt * 36;
 
-    const targetX = LANE_CENTERS[this.targetLane];
-    const nextLat = stepLateralSpring(this.pigX, this.latVel, targetX, prof, dt);
+    const nextLat = stepContinuousLateral(
+      this.pigX,
+      this.latVel,
+      this.steerInput,
+      this.touchTargetX,
+      prof,
+      dt,
+    );
     this.pigX = nextLat.x;
     this.latVel = nextLat.vel;
+    this.isSkidding = nextLat.isSkidding && !this.isAirborne;
+    if (nextLat.hitGuardrail) {
+      this.screenShake = Math.max(this.screenShake, 0.22);
+      this.events.onGuardrailScrape?.(this.pigX);
+    }
 
     if (this.isAirborne || this.pigY > 0) {
       this.vertVel -= prof.gravity * dt;
@@ -442,7 +454,7 @@ export class PigGameState {
         this.pigY = 0;
         this.vertVel = 0;
         this.isAirborne = false;
-        this.events.onSplashImpact?.(this.pigX, 0, 0.65, false);
+        this.events.onSplashImpact?.(this.pigX, 0, 0.62, false);
       }
     }
 
@@ -453,63 +465,60 @@ export class PigGameState {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnWave(prof);
-      this.spawnTimer = (1.76 / prof.trafficIntensity) + Math.random() * 0.28;
+      this.spawnTimer = (1.68 / prof.trafficIntensity) + Math.random() * 0.28;
     }
 
     return dt;
   }
 
-  /** Fair ETA-aware wave solver: guarantees at least 1 clean escape lane never gets overtaken into a wall! */
+  /** Continuous-offset organic traffic spawner (vehicles weave realistically, creating threadable gaps!) */
   private spawnWave(prof: WeightPhysicsProfile): void {
     const zBase = -118;
-    const lanes = [0, 1, 2, 3];
-    for (let i = lanes.length - 1; i > 0; i--) {
+    const rng = (): number => {
       this.spawnSeed = (this.spawnSeed * 1664525 + 1013904223) >>> 0;
-      const j = this.spawnSeed % (i + 1);
+      return (this.spawnSeed >>> 8) / 16777216;
+    };
+
+    const lanes = [...LANE_CENTERS];
+    for (let i = lanes.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
       [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
     }
 
-    const emit = (kind: ObstacleKind, lane: number, z: number, seed: number): void => {
-      const ownSpeed = kind === 'sedan' ? 19.5 : kind === 'van' ? 16 : kind === 'semi' ? 14 : 0;
-      const eta = this.simTime + Math.abs(z) / Math.max(10, this.currentSpeed + ownSpeed);
-      // Skip spawning a fast vehicle if it would arrive right alongside the previous wall in the guaranteed escape lane
-      this.lastLaneEta[lane] = eta;
-      this.events.onSpawn?.({ kind, lane, z, seed });
-    };
+    const jitter = () => (rng() - 0.5) * 0.55; // organic imperfect motorway alignment for gap threading!
+    const roll = rng();
 
-    const escapeLane = lanes[3];
-    const roll = ((this.spawnSeed >>> 4) % 100) / 100;
-
-    if (roll < 0.28) {
-      emit('semi', lanes[0], zBase, this.spawnSeed++);
+    if (roll < 0.30) {
+      this.events.onSpawn?.({ kind: 'semi', x: lanes[0] + jitter() * 0.5, z: zBase, seed: this.spawnSeed++ });
       const extra = prof.trafficIntensity > 1.25 ? 2 : 1;
       for (let i = 1; i <= extra; i++) {
-        const k: ObstacleKind = (this.spawnSeed + i) % 3 === 0 ? 'barrier' : 'sedan';
-        emit(k, lanes[i], zBase - i * 6.5, this.spawnSeed++);
+        const k: ObstacleKind = rng() < 0.32 ? 'barrier' : 'sedan';
+        this.events.onSpawn?.({ kind: k, x: lanes[i] + jitter(), z: zBase - i * 6.5, seed: this.spawnSeed++ });
       }
-      void escapeLane;
       return;
     }
 
-    if (roll < 0.50) {
+    if (roll < 0.52) {
       const hurdleKind: ObstacleKind = this.weightKg <= 108 ? 'barrier' : 'cones';
-      emit(hurdleKind, lanes[0], zBase, this.spawnSeed++);
-      if (prof.trafficIntensity > 1.15) emit('cones', lanes[1], zBase, this.spawnSeed++);
-      emit('van', lanes[2], zBase - 5, this.spawnSeed++);
+      this.events.onSpawn?.({ kind: hurdleKind, x: lanes[0] + jitter() * 0.4, z: zBase, seed: this.spawnSeed++ });
+      if (prof.trafficIntensity > 1.15) {
+        this.events.onSpawn?.({ kind: 'cones', x: lanes[1] + jitter() * 0.4, z: zBase, seed: this.spawnSeed++ });
+      }
+      this.events.onSpawn?.({ kind: 'van', x: lanes[2] + jitter(), z: zBase - 5, seed: this.spawnSeed++ });
       return;
     }
 
-    if (roll < 0.60) {
-      emit('livestock', lanes[0], zBase, this.spawnSeed++);
-      emit('sedan', lanes[2], zBase - 9, this.spawnSeed++);
+    if (roll < 0.62) {
+      this.events.onSpawn?.({ kind: 'livestock', x: lanes[0], z: zBase, seed: this.spawnSeed++ });
+      this.events.onSpawn?.({ kind: 'sedan', x: lanes[2] + jitter(), z: zBase - 9, seed: this.spawnSeed++ });
       return;
     }
 
-    const blockCount = prof.trafficIntensity > 1.32 ? 3 : 2;
+    const blockCount = prof.trafficIntensity > 1.30 ? 3 : 2;
     for (let i = 0; i < blockCount; i++) {
-      const pick = (this.spawnSeed + i * 7) % 10;
-      const kind: ObstacleKind = pick < 4 ? 'sedan' : pick < 7 ? 'van' : pick < 9 ? 'cones' : 'barrier';
-      emit(kind, lanes[i], zBase - i * 4.5, this.spawnSeed + i);
+      const p = rng();
+      const kind: ObstacleKind = p < 0.42 ? 'sedan' : p < 0.72 ? 'van' : p < 0.88 ? 'cones' : 'barrier';
+      this.events.onSpawn?.({ kind, x: lanes[i] + jitter(), z: zBase - i * 5.0, seed: this.spawnSeed + i });
     }
   }
 }

@@ -109,11 +109,11 @@ export class HighwayParticles {
     bGeo.setAttribute('position', new BufferAttribute(this.burstPos, 3));
     bGeo.setAttribute('color', new BufferAttribute(this.burstCol, 3));
     const bMat = new PointsMaterial({
-      size: 0.34,
+      size: 0.17,
       map: createSoftDotTexture(),
       vertexColors: true,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.48,
       blending: AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,

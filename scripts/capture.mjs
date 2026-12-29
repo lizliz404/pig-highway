@@ -124,23 +124,23 @@ async function run() {
     await sleep(3400);
     console.log('desktopInit:', JSON.stringify(await cdp.eval(`window.__PIG_DEBUG__?.getState()`)));
     await sleep(1000);
-    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-01-title.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-desktop-01-title.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.setIntroOrbit(1.28, 1.52, 0.25)`);
     await sleep(900);
-    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-02-orbit.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-desktop-02-orbit.png'));
 
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('storm', true); window.__PIG_DEBUG__.stageGameplay(139, 28, 0, 1, false);`);
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('storm', true); window.__PIG_DEBUG__.stageGameplay(139, 28, 0, -1.6, false);`);
     await sleep(1100);
-    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-03-storm-140kg.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-desktop-03-storm-140kg.png'));
 
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('sunny', false); window.__PIG_DEBUG__.stageGameplay(58, 846, 45, 1, false);`);
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('sunny', false); window.__PIG_DEBUG__.stageGameplay(58, 846, 45, -1.6, true);`);
     await sleep(1100);
-    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-04-sunny-58kg.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-desktop-04-sunny-58kg-slide.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameOver(846, 58, 45);`);
     await sleep(900);
-    await cdp.shot(resolve(OUT_DIR, 'v2-desktop-05-gameover.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-desktop-05-gameover.png'));
 
     // --- MOBILE PORTRAIT 390x844 (Touch + overlap verification!) ---
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -155,33 +155,30 @@ async function run() {
       return { hintCornerOverlapPx: Math.round(overlap), btns };
     })()`);
     console.log('mobileTitleCheck:', JSON.stringify(mobileTitleCheck));
-    await cdp.shot(resolve(OUT_DIR, 'v2-mobile-01-title.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-mobile-01-title.png'));
 
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(136, 44, 5, 1, false);`);
+    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(136, 44, 5, -1.6, false);`);
     await sleep(1100);
     const mobileRunCheck = await cdp.eval(`(() => {
       const hud = document.getElementById('hud')?.getBoundingClientRect();
       const pause = document.getElementById('btn-pause')?.getBoundingClientRect();
-      const badge = document.getElementById('tier-badge')?.getBoundingClientRect();
-      const strip = document.querySelector('.hud-strip')?.getBoundingClientRect();
       const hudPauseOverlap = hud && pause ? (hud.right > pause.left && hud.bottom > pause.top) : false;
-      const badgeStripOverlap = badge && strip ? (badge.top < strip.bottom - 1) : false;
       const cornerHidden = getComputedStyle(document.getElementById('corner-controls')).display === 'none';
-      return { hudPauseOverlap, badgeStripOverlap, cornerHidden, pauseSize: pause ? [Math.round(pause.width), Math.round(pause.height)] : null };
+      return { hudPauseOverlap, cornerHidden, pauseSize: pause ? [Math.round(pause.width), Math.round(pause.height)] : null };
     })()`);
     console.log('mobileRunCheck:', JSON.stringify(mobileRunCheck));
-    await cdp.shot(resolve(OUT_DIR, 'v2-mobile-02-gameplay.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-mobile-02-gameplay.png'));
 
     await cdp.eval(`window.__PIG_DEBUG__.stageGameOver(412, 88, 25);`);
     await sleep(900);
-    await cdp.shot(resolve(OUT_DIR, 'v2-mobile-03-gameover.png'));
+    await cdp.shot(resolve(OUT_DIR, 'v3-mobile-03-gameover.png'));
 
-    // --- OG 1200x630 & BrainRush Hub Card 800x420 (reuse already-loaded page for speed!) ---
+    // --- OG 1200x630 & BrainRush Hub Card 800x420 (reuse already-loaded page!) ---
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 630, deviceScaleFactor: 1, mobile: false });
     await sleep(500);
     await cdp.eval(`
       window.__PIG_DEBUG__.setWeather('twilight', false);
-      window.__PIG_DEBUG__.stageGameplay(134, 82, 0, 1, false);
+      window.__PIG_DEBUG__.stageGameplay(134, 82, 0, -1.55, false);
       for (const id of ['hud','btn-pause','corner-controls','callout','title-overlay','gameover','pause-overlay']) {
         const el = document.getElementById(id);
         if (el) { el.classList.remove('visible'); el.style.display = 'none'; }

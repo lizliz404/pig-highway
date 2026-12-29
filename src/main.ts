@@ -1,11 +1,9 @@
 /**
- * HIGHWAY PIG V2 — Main Three.js WebGL2 Entry (`src/main.ts`).
- * Clears all 7 P0 audit blockers & wires `IA.md` 1:1:
- * - True zero-cut camera blend from exact Title pose -> tumble -> 180° circular orbit
- * - Adaptive portrait horizontal-FOV compensation (`minHFov = 66°`) + ResizeObserver + visualViewport
- * - Zero-leak pooled sculpted vehicles (`acquireObstacle` / `releaseObstacle`)
- * - Real 3-tier jump clearances (`cones` -> `barrier` HURDLE -> `sedan` VAULT!)
- * - Pause state (`Esc` / `P` / `||` / `visibilitychange`), 1-tap `SHARE`, touchmove instant swipe
+ * HIGHWAY PIG V3 — Continuous Free-Roam Motorway + Bare Road-Sign UI (`src/main.ts`).
+ * - ZERO discrete lane rails! Hold A/D/←/→ for continuous analog lateral drift physics,
+ *   or 1:1 continuous mobile thumb slide across the entire 4-lane motorway + shoulders!
+ * - Real 3D vehicle collision zones: semi left/right wheel-pair axle hitboxes + open under-chassis slide tunnel!
+ * - Zero frosted-glass HTML pills! Pure bare outlined road-sign HUD (< 4% screen occlusion).
  */
 import {
   ACESFilmicToneMapping,
@@ -34,7 +32,7 @@ import {
 } from './config';
 import { PigAudio } from './audio/sfx';
 import { PigGameState } from './game';
-import { canClearObstacle } from './sim/weightEngine';
+import { ROAD_HALF_PLAYABLE_X, canClearObstacle } from './sim/weightEngine';
 import { HeroPig } from './view/pig';
 import { HighwayParticles } from './world/particles';
 import { detectQualityProfile } from './world/quality';
@@ -78,7 +76,6 @@ const btnMute = document.getElementById('btn-mute')!;
 const hudEl = document.getElementById('hud')!;
 const hudMeters = document.getElementById('hud-meters')!;
 const hudWeight = document.getElementById('hud-weight')!;
-const hudWeightFill = document.getElementById('hud-weight-fill')!;
 const hudClose = document.getElementById('hud-close')!;
 const calloutEl = document.getElementById('callout')!;
 const tierBadge = document.getElementById('tier-badge')!;
@@ -95,10 +92,10 @@ const goSub = document.getElementById('go-sub')!;
 const isCoarseDefault = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 function syncInputHints(touchMode: boolean): void {
   if (touchMode) {
-    titleHint.textContent = 'Swipe ←/→ Lanes · ↑ or Tap Hop · ↓ Hold Slide';
-    goSub.textContent = 'Tap DROP AGAIN · WX / CAM in corners';
+    titleHint.textContent = 'Drag 1:1 to Steer · Flick ↑ Hop · Hold ↓ Slide';
+    goSub.textContent = 'Tap DROP AGAIN · Share your weight loss';
   } else {
-    titleHint.textContent = 'A/D Lanes · Space/↑ Hop · S Slide · W Weather · V Cam';
+    titleHint.textContent = 'Hold A/D Steer · Space/↑ Hop · S Slide · W Weather · V Cam';
     goSub.textContent = 'Space / Enter to restart · W weather · V snout cam';
   }
 }
@@ -108,7 +105,6 @@ const quality = detectQualityProfile();
 let activeWeatherId: WeatherId = 'twilight';
 let activeWeather = WEATHER_PRESETS[activeWeatherId];
 
-// Dropped `preserveDrawingBuffer: true` for locked mobile GPU perf!
 const renderer = new WebGLRenderer({
   antialias: quality.tier !== 'low',
   powerPreference: 'high-performance',
@@ -244,7 +240,6 @@ let calloutTimer = 0;
 let sweatEmitTimer = 0;
 let sprayEmitTimer = 0;
 
-// Captured camera origin when intro starts (TRUE zero-cut smooth blend!)
 const introCamStartPos = new Vector3(1.05, 2.75, -4.6);
 const introCamStartLook = new Vector3(-0.35, 1.95, 16.5);
 
@@ -265,11 +260,8 @@ function showCallout(text: string): void {
 function seedRevealTraffic(): void {
   if (obstacles.length > 0) return;
   const o1 = acquireObstacle('semi', LANE_CENTERS[1], -36, 2);
-  o1.lane = 1;
   const o2 = acquireObstacle('sedan', LANE_CENTERS[3], -28, 1);
-  o2.lane = 3;
   const o3 = acquireObstacle('van', LANE_CENTERS[0], -50, 3);
-  o3.lane = 0;
   obstacles.push(o1, o2, o3);
   scene.add(o1.mesh, o2.mesh, o3.mesh);
 }
@@ -277,7 +269,6 @@ function seedRevealTraffic(): void {
 function seedTitleTraffic(): void {
   clearAllObstacles();
   const s1 = acquireObstacle('sedan', LANE_CENTERS[0], 46, 0);
-  s1.lane = 0;
   obstacles.push(s1);
   scene.add(s1.mesh);
 }
@@ -288,49 +279,52 @@ game.events = {
     audio.playSqueal(0.62);
     const sp = new Vector3();
     heroTruck.latchSparkAnchor.getWorldPosition(sp);
-    particles.emitSparks(sp.x, sp.y, sp.z, 32);
+    particles.emitSparks(sp.x, sp.y, sp.z, 28);
   },
   onSplashImpact: (x, z, power, ring) => {
     audio.playSplash(power);
     if (ring) audio.playOink(1.18);
-    particles.emitSplash(x, 0.05, z, Math.round(36 * power), power, ring && activeWeather.wetness > 0.2);
+    particles.emitSplash(x, 0.05, z, Math.round(28 * power), power, ring && activeWeather.wetness > 0.2);
+  },
+  onGuardrailScrape: (x) => {
+    audio.playLatchClang();
+    particles.emitSparks(x + Math.sign(x) * 0.4, 0.5, 0, 10);
   },
   onJump: () => {
     audio.playJump();
     audio.playOink(1.15 + game.physics.jumpTier * 0.12);
-    particles.emitSplash(game.pigX, 0.05, game.pigZ, 12, 0.50, false);
+    particles.emitSplash(game.pigX, 0.05, game.pigZ, 10, 0.45, false);
   },
   onSlide: () => {
     audio.playSlide();
-    particles.emitSplash(game.pigX, 0.05, game.pigZ, 14, 0.50, false);
+    particles.emitSplash(game.pigX, 0.05, game.pigZ, 12, 0.45, false);
   },
   onCloseCall: (pts, tag, kgLost, x, y) => {
     audio.playCloseCallHorn(tag === 'under_semi');
-    particles.emitSweat(x, y + 0.4, game.pigZ, tag === 'close' ? 14 : 24);
+    particles.emitSweat(x, y + 0.4, game.pigZ, tag === 'close' ? 12 : 20);
     const label =
-      tag === 'under_semi' ? `UNDER-SLIDE +${pts}  -${kgLost.toFixed(1)}KG`
-      : tag === 'vault' ? `VAULT OVER +${pts}  -${kgLost.toFixed(1)}KG`
+      tag === 'under_semi' ? `UNDER IT +${pts}  -${kgLost.toFixed(1)}KG`
+      : tag === 'vault' ? `OVER IT +${pts}  -${kgLost.toFixed(1)}KG`
       : `CLOSE +${pts}  -${kgLost.toFixed(1)}KG`;
     showCallout(label);
   },
   onMilestone: (_kg, label) => {
     audio.playWeightMilestone();
     audio.playOink(1.36);
-    particles.emitSweat(game.pigX, game.pigY + 0.6, game.pigZ, 26);
+    particles.emitSweat(game.pigX, game.pigY + 0.6, game.pigZ, 22);
     showCallout(label);
   },
   onCrash: () => {
     calloutTimer = 0;
-    calloutEl.classList.remove('show'); // clear stale toast immediately!
+    calloutEl.classList.remove('show');
     audio.playCrash();
-    particles.emitSparks(game.pigX, 0.6, game.pigZ, 22);
-    particles.emitSplash(game.pigX, 0.05, game.pigZ, 26, 0.9, activeWeather.wetness > 0.2);
+    particles.emitSparks(game.pigX, 0.6, game.pigZ, 20);
+    particles.emitSplash(game.pigX, 0.05, game.pigZ, 22, 0.85, activeWeather.wetness > 0.2);
     updateGameOverUI();
   },
   onIdleOink: () => audio.playOink(0.95),
   onSpawn: (cmd) => {
-    const obs = acquireObstacle(cmd.kind, LANE_CENTERS[cmd.lane], cmd.z, cmd.seed);
-    obs.lane = cmd.lane;
+    const obs = acquireObstacle(cmd.kind, cmd.x, cmd.z, cmd.seed);
     obstacles.push(obs);
     scene.add(obs.mesh);
   },
@@ -399,7 +393,7 @@ function handleTogglePause(): void {
   if (game.phase !== 'playing' && game.phase !== 'paused') return;
   const paused = game.togglePause();
   pauseOverlay.classList.toggle('visible', paused);
-  pauseStats.textContent = `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} kg`;
+  pauseStats.textContent = `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} KG`;
   audio.setRumble(paused ? 0 : 0.06, 46 + game.currentSpeed * 1.15);
   syncBodyStateClass();
 }
@@ -412,15 +406,8 @@ function toggleCameraMode(): void {
   syncToggleLabels();
 }
 
-function cycleWeather(): void {
-  applyWeather(nextWeather(activeWeatherId), true);
-}
-
-function handleMute(): void {
-  audio.unlock();
-  audio.toggleMute();
-  syncToggleLabels();
-}
+function cycleWeather(): void { applyWeather(nextWeather(activeWeatherId), true); }
+function handleMute(): void { audio.unlock(); audio.toggleMute(); syncToggleLabels(); }
 
 function handleShare(): void {
   const m = Math.round(game.meters);
@@ -431,7 +418,6 @@ function handleShare(): void {
   window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`, '_blank', 'noopener,noreferrer');
 }
 
-// Button listeners
 btnStart.addEventListener('click', (e) => { e.stopPropagation(); handleStart(false); });
 btnRetry.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
 btnShare.addEventListener('click', (e) => { e.stopPropagation(); handleShare(); });
@@ -451,14 +437,17 @@ renderer.domElement.addEventListener('pointerdown', () => {
   if (game.phase === 'title') handleStart(false);
 });
 
-// Auto-pause on tab hide / switch
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game.phase === 'playing') {
-    handleTogglePause();
-  }
+  if (document.hidden && game.phase === 'playing') handleTogglePause();
 });
 
-// Keyboard Controls
+// Continuous analog keyboard state (`A/D` / `←/→` held smoothly!)
+const keysHeld = { left: false, right: false };
+function syncSteerFromKeys(): void {
+  const dir = (keysHeld.right ? 1 : 0) - (keysHeld.left ? 1 : 0);
+  game.setSteerInput(dir);
+}
+
 window.addEventListener('keydown', (e) => {
   const code = e.code;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(code)) e.preventDefault();
@@ -479,64 +468,88 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (game.phase !== 'playing') return;
+  if (code === 'KeyA' || code === 'ArrowLeft') { keysHeld.left = true; syncSteerFromKeys(); }
+  if (code === 'KeyD' || code === 'ArrowRight') { keysHeld.right = true; syncSteerFromKeys(); }
 
-  if (code === 'KeyA' || code === 'ArrowLeft') game.steer(-1);
-  if (code === 'KeyD' || code === 'ArrowRight') game.steer(1);
+  if (game.phase !== 'playing') return;
   if (code === 'KeyW' || code === 'ArrowUp' || code === 'Space') game.jump();
-  if (code === 'KeyS' || code === 'ArrowDown' || code === 'ShiftLeft' || code === 'ShiftRight') {
-    game.setSlideHeld(true);
-  }
+  if (code === 'KeyS' || code === 'ArrowDown' || code === 'ShiftLeft' || code === 'ShiftRight') game.setSlideHeld(true);
 });
 
 window.addEventListener('keyup', (e) => {
-  if (['KeyS', 'ArrowDown', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
-    game.setSlideHeld(false);
-  }
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') { keysHeld.left = false; syncSteerFromKeys(); }
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') { keysHeld.right = false; syncSteerFromKeys(); }
+  if (['KeyS', 'ArrowDown', 'ShiftLeft', 'ShiftRight'].includes(e.code)) game.setSlideHeld(false);
 });
 
-// Instant Touch Swipe Controls (fires on `touchmove`, ignores button taps!)
+// 1:1 CONTINUOUS MOBILE THUMB GLIDE (wrongwaychicken touch.js style!)
 let touchStartX = 0;
 let touchStartY = 0;
+let touchStartPigX = 0;
+let touchStartTime = 0;
 let touchActive = false;
-let touchConsumed = false;
+let touchMoved = false;
+let touchSliding = false;
 
 window.addEventListener('touchstart', (e) => {
   const target = e.target as HTMLElement | null;
   if (target?.closest('button, #gameover, #pause-overlay, #title-overlay')) return;
+  if (e.touches.length >= 2 && game.phase === 'playing') {
+    game.setSlideHeld(true);
+    touchSliding = true;
+    return;
+  }
   if (e.touches.length === 0) return;
   syncInputHints(true);
   touchActive = true;
-  touchConsumed = false;
+  touchMoved = false;
+  touchSliding = false;
   touchStartX = e.touches[0].clientX;
   touchStartY = e.touches[0].clientY;
+  touchStartPigX = game.pigX;
+  touchStartTime = performance.now();
 }, { passive: true });
 
 window.addEventListener('touchmove', (e) => {
-  if (!touchActive || touchConsumed || e.touches.length === 0 || game.phase !== 'playing') return;
+  if (!touchActive || e.touches.length === 0 || game.phase !== 'playing') return;
   const dx = e.touches[0].clientX - touchStartX;
   const dy = e.touches[0].clientY - touchStartY;
-  if (Math.hypot(dx, dy) < 22) return;
-  touchConsumed = true;
-  if (Math.abs(dx) > Math.abs(dy)) {
-    game.steer(dx > 0 ? 1 : -1);
-  } else if (dy < 0) {
-    game.jump();
-  } else {
-    game.setSlideHeld(true);
+  if (Math.hypot(dx, dy) > 8) touchMoved = true;
+
+  // 1:1 continuous lateral mapping across full motorway width!
+  const roadScale = (ROAD_HALF_PLAYABLE_X * 2) / Math.min(window.innerWidth, 460);
+  game.setTouchTargetX(touchStartPigX + dx * roadScale);
+
+  // Pull down & hold = belly-slide!
+  if (dy > 32 && Math.abs(dy) > Math.abs(dx) * 0.72) {
+    if (!touchSliding) {
+      touchSliding = true;
+      game.setSlideHeld(true);
+    }
+  } else if (touchSliding && dy < 16) {
+    touchSliding = false;
+    game.setSlideHeld(false);
   }
 }, { passive: true });
 
-window.addEventListener('touchend', () => {
-  if (!touchActive) return;
+window.addEventListener('touchend', (e) => {
+  if (e.touches.length > 0) return;
+  if (!touchActive) {
+    if (touchSliding) { touchSliding = false; game.setSlideHeld(false); }
+    return;
+  }
+  const ch = e.changedTouches[0];
+  const dy = ch ? ch.clientY - touchStartY : 0;
+  const dtMs = performance.now() - touchStartTime;
   touchActive = false;
-  game.setSlideHeld(false);
-  if (!touchConsumed && game.phase === 'playing') {
-    game.jump();
+  game.setTouchTargetX(null);
+  if (touchSliding) { touchSliding = false; game.setSlideHeld(false); }
+  if (game.phase === 'playing') {
+    if (dy < -28 && dtMs < 360) game.jump(); // flick up -> jump!
+    else if (!touchMoved && dtMs < 240) game.jump(); // quick tap -> jump!
   }
 }, { passive: true });
 
-// Adaptive Viewport Resize (ResizeObserver + visualViewport!)
 function handleViewportResize(): void {
   const w = Math.max(1, app.clientWidth || window.innerWidth);
   const h = Math.max(1, app.clientHeight || window.innerHeight);
@@ -550,7 +563,6 @@ function handleViewportResize(): void {
 new ResizeObserver(handleViewportResize).observe(app);
 window.visualViewport?.addEventListener('resize', handleViewportResize);
 
-// Adaptive portrait horizontal-FOV compensation (`minHFov = 66°` so 390×844 never clips truck/lanes!)
 function computeAdaptiveFov(baseFovDeg: number): number {
   const aspect = Math.max(0.42, camera.aspect);
   if (aspect >= 1.0) return baseFovDeg;
@@ -559,6 +571,7 @@ function computeAdaptiveFov(baseFovDeg: number): number {
   return Math.min(86, Math.max(baseFovDeg, neededVFovDeg));
 }
 
+// REAL 3D Vehicle Collision Zones (separate semi wheel-pairs vs open under-chassis slide tunnel!)
 function updateTraffic(dt: number): void {
   const scrollSpeed = game.worldScrollSpeed;
   const prof = game.physics;
@@ -594,9 +607,8 @@ function updateTraffic(dt: number): void {
     const pigHeight = game.slideBlend > 0.35 ? prof.slideHeight : prof.standHeight;
     const dx = Math.abs(game.pigX - o.x);
     const dz = Math.abs(game.pigZ - o.z);
-
-    const inZ = dz < o.halfLen + 0.32;
-    const inX = dx < o.halfW + pigHalfW - 0.14;
+    const inZ = dz < o.halfLen + 0.30;
+    const inX = dx < o.halfW + pigHalfW - 0.12;
 
     if (inZ && inX) {
       if (o.jumpable) {
@@ -608,23 +620,28 @@ function updateTraffic(dt: number): void {
           game.registerCloseCall(o.kind === 'sedan' ? 'vault' : 'close', game.pigX, game.pigY);
         }
       } else if (o.clearanceY > 0) {
-        if (game.pigY + pigHeight > o.clearanceY + 0.08) {
+        // HIGH-CHASSIS SEMI: separate left/right wheel-pair collision zones vs central belly-slide tunnel!
+        const hitLeftOrRightWheels = dx + pigHalfW * 0.65 > 0.92;
+        if (hitLeftOrRightWheels) {
+          // Brushed or slammed into the actual outer tires/side struts!
+          if (dx > 0.88 && game.pigY < 1.0) game.triggerCrash();
+          else if (game.pigY + pigHeight > o.clearanceY + 0.08) game.triggerCrash();
+        } else if (game.pigY + pigHeight > o.clearanceY + 0.08) {
           game.triggerCrash();
-        } else if (!o.underSlid && dz < 1.2) {
+        } else if (!o.underSlid && dz < 1.3) {
           o.underSlid = true;
           game.registerCloseCall('under_semi', game.pigX, game.pigY);
         }
       } else {
         game.triggerCrash();
       }
-    } else if (!o.nearMissed && o.z > -0.6 && o.z < o.halfLen + 1.4 && dx < o.halfW + pigHalfW + 1.15) {
+    } else if (!o.nearMissed && o.z > -0.6 && o.z < o.halfLen + 1.3 && dx < o.halfW + pigHalfW + 0.90) {
       o.nearMissed = true;
       game.registerCloseCall('close', game.pigX, game.pigY);
     }
   }
 }
 
-// Zero-allocation road light gather!
 function updateRoadLights(): void {
   road.clearLights();
   let idx = 0;
@@ -644,14 +661,8 @@ function updateRoadLights(): void {
   for (let i = 0; i < nearLightScratch.length && idx < 8; i++) {
     const o = nearLightScratch[i];
     road.setLight(
-      idx++,
-      o.x,
-      o.kind === 'semi' ? 1.55 : 0.85,
-      o.z + o.headlightZ,
-      o.lightIntensity,
-      o.lightColor[0],
-      o.lightColor[1],
-      o.lightColor[2],
+      idx++, o.x, o.kind === 'semi' ? 1.55 : 0.85, o.z + o.headlightZ,
+      o.lightIntensity, o.lightColor[0], o.lightColor[1], o.lightColor[2],
     );
   }
 
@@ -677,14 +688,9 @@ function updateCamera(dt: number): void {
   if (game.phase === 'title') {
     const pullZ = isPortrait ? -11.8 : -4.6;
     const pullX = isPortrait ? -0.9 : 1.05;
-    camPosTarget.set(
-      pullX + Math.sin(t * 0.45) * 0.18,
-      (isPortrait ? 3.5 : 2.75) + Math.sin(t * 0.75) * 0.05,
-      pullZ,
-    );
+    camPosTarget.set(pullX + Math.sin(t * 0.45) * 0.18, (isPortrait ? 3.5 : 2.75) + Math.sin(t * 0.75) * 0.05, pullZ);
     camLookTarget.set(isPortrait ? -1.05 : -0.35, isPortrait ? 2.2 : 1.95, 16.5);
-    const targetFov = computeAdaptiveFov(56);
-    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
+    camera.fov += (computeAdaptiveFov(56) - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
     camera.position.lerp(camPosTarget, Math.min(1, dt * 6));
     camLookCur.lerp(camLookTarget, Math.min(1, dt * 6));
@@ -695,23 +701,12 @@ function updateCamera(dt: number): void {
   }
 
   if (game.phase === 'intro_drop') {
-    // True zero-cut blend from exact Title camera pose -> smooth 180° circular orbit!
     const theta = game.orbitAngle;
     const radius = (isPortrait ? 6.4 : 4.9) + Math.sin(theta) * 1.1;
-    const camY = 2.35 + Math.sin(theta) * 0.42;
-    orbitPosScratch.set(
-      game.pigX + Math.sin(theta) * radius,
-      camY,
-      game.pigZ - Math.cos(theta) * radius,
-    );
-    orbitLookScratch.set(
-      game.pigX * 0.55,
-      game.pigY * 0.35 + 1.05 + (1 - Math.sin(theta * 0.5)) * 0.5,
-      game.pigZ + Math.cos(theta) * 16.0,
-    );
-    const blendRaw = Math.max(0, Math.min(1, game.introTime / 0.62));
-    const blend = blendRaw * blendRaw * (3 - 2 * blendRaw); // smoothstep!
-
+    orbitPosScratch.set(game.pigX + Math.sin(theta) * radius, 2.35 + Math.sin(theta) * 0.42, game.pigZ - Math.cos(theta) * radius);
+    orbitLookScratch.set(game.pigX * 0.55, game.pigY * 0.35 + 1.05 + (1 - Math.sin(theta * 0.5)) * 0.5, game.pigZ + Math.cos(theta) * 16.0);
+    const b = Math.max(0, Math.min(1, game.introTime / 0.62));
+    const blend = b * b * (3 - 2 * b);
     camera.position.lerpVectors(introCamStartPos, orbitPosScratch, blend);
     camera.position.x += shakeX;
     camera.position.y += shakeY;
@@ -726,17 +721,15 @@ function updateCamera(dt: number): void {
     pig.fpvRig.visible = true;
     pig.root.visible = false;
     camera.position.set(game.pigX + shakeX * 0.5, game.pigY + 0.92 - game.slideBlend * 0.42 + shakeY * 0.5, -0.35);
-    camera.lookAt(game.pigX * 0.5, 0.78 - game.slideBlend * 0.22, -24);
-    const targetFov = computeAdaptiveFov(66 + game.physics.leanness * 14);
-    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
+    camera.lookAt(game.pigX * 0.72, 0.78 - game.slideBlend * 0.22, -24);
+    camera.fov += (computeAdaptiveFov(66 + game.physics.leanness * 14) - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
     return;
   }
 
   pig.fpvRig.visible = false;
   pig.root.visible = true;
-  const speedFov = computeAdaptiveFov(60 + game.physics.leanness * 13);
-  camera.fov += (speedFov - camera.fov) * Math.min(1, dt * 4);
+  camera.fov += (computeAdaptiveFov(60 + game.physics.leanness * 13) - camera.fov) * Math.min(1, dt * 4);
   camera.updateProjectionMatrix();
 
   if (game.phase === 'gameover') {
@@ -744,11 +737,11 @@ function updateCamera(dt: number): void {
     camLookTarget.set(game.pigX, 0.65, -2.5);
   } else {
     camPosTarget.set(
-      game.pigX * (isPortrait ? 0.55 : 0.76),
-      (isPortrait ? 2.65 : 2.22) - game.slideBlend * 0.32 + game.pigY * 0.26,
-      (isPortrait ? 6.2 : 4.65) - game.physics.leanness * 0.32,
+      game.pigX * (isPortrait ? 0.62 : 0.80),
+      (isPortrait ? 2.55 : 2.10) - game.slideBlend * 0.30 + game.pigY * 0.26,
+      (isPortrait ? 6.0 : 4.55) - game.physics.leanness * 0.30,
     );
-    camLookTarget.set(game.pigX * 0.42, 1.02 + game.pigY * 0.22, -16.5);
+    camLookTarget.set(game.pigX * 0.52, 0.98 + game.pigY * 0.22, -16.5);
   }
 
   camera.position.lerp(camPosTarget, Math.min(1, dt * 9));
@@ -761,18 +754,16 @@ function updateCamera(dt: number): void {
 function updateHUD(dt: number): void {
   const inRun = game.phase === 'playing' || (game.phase === 'intro_drop' && game.orbitAngle > Math.PI * 0.78);
   hudEl.classList.toggle('visible', inRun);
-  tierBadge.classList.toggle('visible', inRun);
   btnPause.classList.toggle('visible', game.phase === 'playing');
 
   if (inRun) {
     const prof = game.physics;
     const w = Math.round(game.weightKg);
-    hudMeters.textContent = `${Math.round(game.meters)}`;
-    hudWeight.textContent = `${w} kg`;
+    hudMeters.textContent = `${Math.round(game.meters)} m`;
+    hudWeight.textContent = `${w} KG`;
     hudWeight.classList.toggle('lean', w <= 85);
-    hudWeightFill.style.transform = `scaleX(${Math.max(0.04, prof.fatness)})`;
-    hudClose.textContent = `${game.closeCount}`;
-    tierBadge.textContent = `${w} KG · ${getWeightTierLabel(game.weightKg)} · ${prof.jumpTierLabel}`;
+    hudClose.textContent = `CLOSE ${game.closeCount}`;
+    tierBadge.textContent = `${getWeightTierLabel(game.weightKg)} · ${prof.jumpTierLabel}`;
   }
 
   if (calloutTimer > 0) {
@@ -780,7 +771,7 @@ function updateHUD(dt: number): void {
     if (calloutTimer <= 0) calloutEl.classList.remove('show');
   }
 
-  const combinedFlash = Math.max(game.flashAlpha, lightningFlash * 0.26);
+  const combinedFlash = Math.max(game.flashAlpha, lightningFlash * 0.24);
   flashEl.style.opacity = combinedFlash > 0.01 ? combinedFlash.toFixed(3) : '0';
 }
 
@@ -820,14 +811,11 @@ function animate(now: number): void {
   heroTruck.update(effDt, speedMag, game.simTime, game.tailgateAngle, game.truckBumpOffset);
 
   pig.root.position.set(game.pigX, game.pigY, game.pigZ);
-  if (game.phase === 'title') {
-    pig.root.rotation.y = Math.PI;
-  } else if (game.phase === 'intro_drop') {
+  if (game.phase === 'title') pig.root.rotation.y = Math.PI;
+  else if (game.phase === 'intro_drop') {
     const turnT = Math.max(0, Math.min(1, (game.orbitAngle - 0.5) / 1.4));
     pig.root.rotation.y = Math.PI * (1 - turnT);
-  } else {
-    pig.root.rotation.y = 0;
-  }
+  } else pig.root.rotation.y = 0;
 
   const pigMode =
     game.phase === 'title' ? 'truck_idle'
@@ -857,12 +845,12 @@ function animate(now: number): void {
   if (game.phase === 'playing' && !game.isAirborne) {
     sprayEmitTimer -= rawDt;
     if (sprayEmitTimer <= 0) {
-      sprayEmitTimer = game.slideBlend > 0.3 ? 0.03 : 0.09;
-      particles.emitSplash(game.pigX, 0.04, game.pigZ + 0.35, game.slideBlend > 0.3 ? 6 : 2, 0.32, false);
+      sprayEmitTimer = game.slideBlend > 0.3 || game.isSkidding ? 0.032 : 0.095;
+      particles.emitSplash(game.pigX, 0.04, game.pigZ + 0.35, game.slideBlend > 0.3 || game.isSkidding ? 5 : 2, 0.28, false);
     }
     sweatEmitTimer -= rawDt;
     if (sweatEmitTimer <= 0) {
-      sweatEmitTimer = 0.22;
+      sweatEmitTimer = 0.24;
       particles.emitSweat(game.pigX, game.pigY + 0.45, game.pigZ, 2);
     }
   }
@@ -876,13 +864,9 @@ function animate(now: number): void {
   road.update(effDt, scrollSpeed, camera.position, pig.root.position);
   updateRoadLights();
 
-  audio.setRumble(
-    game.phase === 'gameover' ? 0.01 : game.phase === 'title' ? 0.045 : 0.06,
-    46 + speedMag * 1.15,
-  );
+  audio.setRumble(game.phase === 'gameover' ? 0.01 : game.phase === 'title' ? 0.045 : 0.06, 46 + speedMag * 1.15);
 
   road.renderReflection(renderer, scene, camera, app.clientWidth || window.innerWidth, app.clientHeight || window.innerHeight);
-
   if (composer) composer.render();
   else renderer.render(scene, camera);
 
@@ -898,16 +882,14 @@ requestAnimationFrame(animate);
     weather: activeWeatherId,
     meters: Math.round(game.meters),
     weightKg: Number(game.weightKg.toFixed(1)),
+    pigX: Number(game.pigX.toFixed(2)),
     orbitAngle: Number(game.orbitAngle.toFixed(2)),
     jumpTier: game.physics.jumpTier,
     quality: quality.tier,
   }),
   setWeather: (id: WeatherId, triggerLightning = false) => {
     applyWeather(id, false);
-    if (triggerLightning) {
-      lightningFlash = 0.85;
-      sky.setLightning(0.85);
-    }
+    if (triggerLightning) { lightningFlash = 0.85; sky.setLightning(0.85); }
   },
   setIntroOrbit: (introTime: number, orbitRad: number, pigY = 0.4) => {
     particles.clearBursts();
@@ -924,31 +906,27 @@ requestAnimationFrame(animate);
     syncBodyStateClass();
     seedRevealTraffic();
   },
-  stageGameplay: (weightKg: number, meters: number, closeCount: number, lane = 1, slide = false) => {
+  stageGameplay: (weightKg: number, meters: number, closeCount: number, xPos = -1.6, slide = false) => {
     particles.clearBursts();
     gameoverEl.classList.remove('visible');
     pauseOverlay.classList.remove('visible');
     titleOverlay.classList.add('hidden');
     game.forcePlaying(weightKg, meters);
     game.closeCount = closeCount;
-    game.targetLane = lane;
-    game.pigX = LANE_CENTERS[lane];
+    game.pigX = xPos;
     game.slideTimer = slide ? 0.8 : 0;
     game.slideBlend = slide ? 1 : 0;
     titleSign.root.visible = false;
     clearAllObstacles();
-    const o1 = acquireObstacle('semi', LANE_CENTERS[1], -17, 2);
-    o1.lane = 1;
-    const o2 = acquireObstacle('sedan', LANE_CENTERS[2], -12, 1);
-    o2.lane = 2;
-    const o3 = acquireObstacle('van', LANE_CENTERS[0], -26, 3);
-    o3.lane = 0;
-    const o4 = acquireObstacle('barrier', LANE_CENTERS[3], -14, 4);
-    o4.lane = 3;
+    // Place vehicles organically off-center to showcase continuous free-roam gap threading!
+    const o1 = acquireObstacle('semi', -1.55, -17, 2);
+    const o2 = acquireObstacle('sedan', 1.85, -12, 1);
+    const o3 = acquireObstacle('van', -4.9, -26, 3);
+    const o4 = acquireObstacle('barrier', 5.1, -14, 4);
     obstacles.push(o1, o2, o3, o4);
     scene.add(o1.mesh, o2.mesh, o3.mesh, o4.mesh);
     syncBodyStateClass();
-    if (closeCount > 0) showCallout(`VAULT OVER +10  -4.6KG`);
+    if (closeCount > 0) showCallout('UNDER IT +10  -4.6KG');
   },
   stageGameOver: (meters: number, weightKg: number, closeCount: number) => {
     titleOverlay.classList.add('hidden');

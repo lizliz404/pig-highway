@@ -354,36 +354,38 @@ export function createContactShadowTexture(): CanvasTexture {
   return tex;
 }
 
-/** Procedural tileable gritty asphalt aggregate + tar cracks texture */
+/** Procedural tileable fine mineral asphalt aggregate (ZERO MS-Paint worm cracks!) */
 export function createAsphaltDetailTexture(): CanvasTexture {
   const [c, ctx] = makeCanvas(512, 512);
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Gritty aggregate stones
-  for (let i = 0; i < 9000; i++) {
-    const x = (i * 137) % 512;
-    const y = (i * 293) % 512;
-    const v = 90 + ((i * 53) % 90);
-    ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(x, y, (i % 2) + 1, (i % 2) + 1);
-  }
-
-  // Dark tar crack seams meandering across tarmac
-  ctx.strokeStyle = 'rgba(28,28,32,0.72)';
-  ctx.lineWidth = 2.2;
-  for (let k = 0; k < 5; k++) {
-    let cx = (k * 107 + 40) % 512;
-    let cy = 0;
+  // Subtle macro tonal blotches (real weathered pavement patches)
+  for (let i = 0; i < 64; i++) {
+    const x = (i * 89 + 19) % 512;
+    const y = (i * 173 + 31) % 512;
+    const r = 24 + (i % 38);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(155,155,158,0.08)' : 'rgba(92,92,96,0.10)';
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    while (cy < 512) {
-      cx += Math.sin(cy * 0.08 + k * 2.1) * 9 + (((cx * 13 + cy) % 7) - 3);
-      cy += 20;
-      ctx.lineTo(cx, cy);
-    }
-    ctx.stroke();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  return finalizeTexture(c, 4, 4);
+  // Fine longitudinal rubber & tire wear streaks
+  for (let x = 0; x < 512; x += 3) {
+    const v = 120 + Math.round(Math.sin(x * 0.11) * 10 + Math.cos(x * 0.37) * 6);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.16)`;
+    ctx.fillRect(x, 0, 2, 512);
+  }
+
+  // High-frequency crisp mineral granite aggregate speckle
+  for (let i = 0; i < 16000; i++) {
+    const x = (i * 137 + ((i >> 4) * 29)) % 512;
+    const y = (i * 293 + ((i >> 3) * 17)) % 512;
+    const v = 78 + ((i * 53) % 104);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.65)`;
+    ctx.fillRect(x, y, 1, 1);
+  }
+
+  return finalizeTexture(c, 6, 6);
 }

@@ -4,15 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1018" />
-    <title>HIGHWAY PIG — Drop, Run, Lose Weight</title>
-    <meta name="description" content="Fall off a livestock truck onto a rain-slicked twilight highway at 140 kg. Dodge oncoming semis, burn weight every meter, and morph into a 52 kg Turbo Hog." />
+    <title>HIGHWAY PIG — Free-Roam Motorway Runner</title>
+    <meta name="description" content="Fall off a livestock truck at 140 kg. Steer continuously across the wet motorway, slide between semi wheels, vault cars, and morph into a 52 kg sprinter." />
     <meta name="robots" content="index,follow,max-image-preview:large" />
     <link rel="canonical" href="https://brainrush.run/pig-highway/" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <meta property="og:title" content="HIGHWAY PIG — 140 kg → 52 kg" />
-    <meta property="og:description" content="Fall off a livestock truck at 140 kg. Every meter burns weight. The slimmer you get, the faster you run." />
+    <meta property="og:description" content="Fall off a livestock truck at 140 kg. Free-roam into oncoming motorway traffic. Burn weight every meter." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://brainrush.run/pig-highway/" />
     <meta property="og:image" content="https://brainrush.run/pig-highway/og.png" />
@@ -31,7 +31,7 @@
         "alternateName": "掉猪高速路",
         "url": "https://brainrush.run/pig-highway/",
         "image": "https://brainrush.run/pig-highway/og.png",
-        "description": "Zero-asset 3D WebGL2 survival runner where a 140 kg pig falls off a livestock truck and burns weight every meter to become a nimble 52 kg sprinter.",
+        "description": "Zero-asset 3D WebGL2 continuous free-roam motorway runner where a 140 kg pig falls off a livestock truck and burns weight every meter down to 52 kg.",
         "genre": ["Endless runner", "Arcade"],
         "applicationCategory": "GameApplication",
         "operatingSystem": "Any",
@@ -40,21 +40,27 @@
         "playMode": "SinglePlayer",
         "inLanguage": "en",
         "isAccessibleForFree": true,
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
       }
     </script>
     <style>
       :root {
-        --ink: #f7f4ec;
-        --ink-dim: rgba(247, 244, 236, 0.72);
-        --amber: #f5b836;
-        --pink: #ff8fb4;
+        --sign-green: #095436;
+        --sign-green-dark: #063d27;
+        --sign-border: #eceae0;
+        --sign-yellow: #eab127;
+        --ink: #f4f3eb;
+        --ink-dim: rgba(244, 243, 235, 0.78);
         --mint: #7dffb3;
-        --green: #096342;
+        --pink: #ffa2be;
+        --edge-shadow:
+          -2px -2px 0 #090b0f, 2px -2px 0 #090b0f,
+          -2px  2px 0 #090b0f, 2px  2px 0 #090b0f,
+           0px  4px 12px rgba(0, 0, 0, 0.85);
+        --edge-sm:
+          -1.5px -1.5px 0 #090b0f, 1.5px -1.5px 0 #090b0f,
+          -1.5px  1.5px 0 #090b0f, 1.5px  1.5px 0 #090b0f,
+           0px  2px 6px rgba(0, 0, 0, 0.85);
       }
 
       * {
@@ -69,35 +75,97 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #0b1018;
+        background: #0a0e15;
         color: var(--ink);
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
         touch-action: none;
       }
 
-      #app {
-        position: fixed;
-        inset: 0;
-        overflow: hidden;
-      }
+      #app { position: fixed; inset: 0; overflow: hidden; }
+      canvas { display: block; width: 100%; height: 100%; }
 
-      canvas {
-        display: block;
-        width: 100%;
-        height: 100%;
-      }
-
-      /* Screen-reader & SEO semantic heading */
       .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap;
       }
 
-      /* Title overlay (diegetic 3D highway sign is the hero logo!) */
+      /* ====== ZERO FROSTED GLASS, ZERO PILLS — AUTHENTIC HIGHWAY SIGN PLATES ====== */
+
+      /* Flat retroreflective motorway plate button */
+      .plate-btn {
+        pointer-events: auto;
+        cursor: pointer;
+        border: 3px solid var(--sign-border);
+        background: var(--sign-green);
+        color: var(--ink);
+        font-weight: 900;
+        font-size: clamp(16px, 2vw, 21px);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        padding: 13px 34px;
+        min-height: 52px;
+        border-radius: 6px;
+        box-shadow: 0 6px 0 rgba(0, 0, 0, 0.55), 0 12px 28px rgba(0, 0, 0, 0.55);
+        transition: transform 0.1s ease, background 0.12s ease;
+      }
+      .plate-btn:hover { background: #0c6642; transform: translateY(-2px); }
+      .plate-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.6); }
+
+      .plate-btn-alt {
+        pointer-events: auto;
+        cursor: pointer;
+        border: 2.5px solid #161512;
+        background: var(--sign-yellow);
+        color: #141210;
+        font-weight: 900;
+        font-size: 13px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        padding: 10px 18px;
+        min-height: 48px;
+        border-radius: 5px;
+        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.55);
+        transition: transform 0.1s ease, filter 0.12s ease;
+      }
+      .plate-btn-alt:hover { filter: brightness(1.06); transform: translateY(-1px); }
+      .plate-btn-alt:active { transform: translateY(2px); }
+
+      .plate-btn-dark {
+        pointer-events: auto;
+        cursor: pointer;
+        border: 2.5px solid var(--sign-border);
+        background: #171d24;
+        color: var(--ink);
+        font-weight: 900;
+        font-size: 13px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        padding: 10px 18px;
+        min-height: 48px;
+        border-radius: 5px;
+        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.55);
+        transition: transform 0.1s ease, background 0.12s ease;
+      }
+      .plate-btn-dark:hover { background: #232c36; }
+
+      /* Bare road-sign text link controls (zero boxes, zero blur!) */
+      .bare-btn {
+        cursor: pointer;
+        border: none;
+        background: transparent;
+        color: rgba(244, 243, 235, 0.88);
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 0.11em;
+        text-transform: uppercase;
+        text-shadow: var(--edge-sm);
+        min-height: 48px;
+        min-width: 48px;
+        padding: 0 10px;
+        transition: color 0.12s ease, transform 0.1s ease;
+      }
+      .bare-btn:hover { color: var(--sign-yellow); transform: translateY(-1px); }
+
+      /* Title overlay — clean lower-anchored interstate button + bare 1-line legend */
       #title-overlay {
         position: fixed;
         inset: 0;
@@ -106,539 +174,309 @@
         flex-direction: column;
         align-items: center;
         justify-content: flex-end;
-        padding: 0 16px max(88px, calc(env(safe-area-inset-bottom) + 76px));
+        padding: 0 16px max(78px, calc(env(safe-area-inset-bottom) + 68px));
         gap: 10px;
-        transition: opacity 0.3s ease, transform 0.3s ease;
+        transition: opacity 0.28s ease, transform 0.28s ease;
         z-index: 12;
       }
-
-      #title-overlay.hidden {
-        opacity: 0;
-        transform: translateY(16px);
-        pointer-events: none;
-      }
-
-      #title-overlay.hidden .start-btn {
-        pointer-events: none;
-      }
-
-      .start-btn {
-        pointer-events: auto;
-        cursor: pointer;
-        border: 2px solid rgba(255, 240, 200, 0.9);
-        background: linear-gradient(180deg, rgba(16, 108, 68, 0.95), rgba(8, 70, 43, 0.97));
-        color: #fffef7;
-        font-weight: 900;
-        font-size: clamp(16px, 2.1vw, 22px);
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-        padding: 15px 38px;
-        min-height: 52px;
-        border-radius: 10px;
-        box-shadow: 0 10px 34px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.32);
-        transition: transform 0.14s ease, filter 0.14s ease;
-      }
-
-      .start-btn:hover { transform: translateY(-2px) scale(1.02); filter: brightness(1.08); }
-      .start-btn:active { transform: translateY(1px) scale(0.98); }
-
-      .btn-secondary {
-        pointer-events: auto;
-        cursor: pointer;
-        border: 1.5px solid rgba(255, 245, 225, 0.42);
-        background: rgba(14, 20, 28, 0.78);
-        color: var(--ink);
-        font-weight: 800;
-        font-size: 13px;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        padding: 11px 22px;
-        min-height: 44px;
-        border-radius: 9px;
-        transition: background 0.14s ease, transform 0.12s ease;
-      }
-
-      .btn-secondary:hover { background: rgba(28, 38, 52, 0.92); transform: translateY(-1px); }
+      #title-overlay.hidden { opacity: 0; transform: translateY(14px); pointer-events: none; }
+      #title-overlay.hidden .plate-btn { pointer-events: none; }
 
       .key-hint {
         font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
+        font-weight: 800;
+        letter-spacing: 0.09em;
         text-transform: uppercase;
-        color: rgba(255, 245, 225, 0.86);
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+        color: var(--ink);
+        text-shadow: var(--edge-sm);
         text-align: center;
-        max-width: min(92vw, 560px);
+        max-width: min(92vw, 620px);
         line-height: 1.35;
       }
 
-      /* Ultra-clean in-game HUD strip */
+      /* ====== BARE ACTIVE-RUN HUD (< 4% OCCLUSION, ZERO BOX, ZERO BLUR!) ====== */
       #hud {
         position: fixed;
-        top: max(14px, env(safe-area-inset-top));
+        top: max(12px, env(safe-area-inset-top));
         left: 50%;
-        transform: translateX(-50%) translateY(-10px);
+        transform: translateX(-50%);
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 6px;
         pointer-events: none;
         opacity: 0;
-        transition: opacity 0.3s ease, transform 0.3s ease;
+        transition: opacity 0.28s ease;
         z-index: 15;
       }
+      #hud.visible { opacity: 1; }
 
-      #hud.visible {
-        opacity: 1;
-        transform: translateX(-50%) translateY(0);
-      }
-
-      .hud-strip {
-        display: flex;
-        align-items: center;
-        gap: clamp(14px, 3vw, 32px);
-        padding: 8px clamp(16px, 3vw, 24px);
-        border-radius: 999px;
-        background: rgba(10, 14, 20, 0.62);
-        backdrop-filter: blur(8px);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.44);
-      }
-
-      .hud-stat {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        min-width: 56px;
-      }
-
-      .hud-label {
-        font-size: 9px;
-        font-weight: 700;
-        letter-spacing: 0.15em;
-        color: var(--ink-dim);
-        text-transform: uppercase;
-        line-height: 1.1;
-      }
-
-      .hud-val {
+      #hud-meters {
         font-variant-numeric: tabular-nums;
         font-weight: 900;
-        font-size: clamp(18px, 2.5vw, 26px);
-        line-height: 1.12;
-        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+        font-size: clamp(34px, 5vw, 52px);
+        line-height: 0.96;
+        letter-spacing: 0.02em;
+        color: var(--ink);
+        text-shadow: var(--edge-shadow);
       }
 
-      #hud-weight { color: var(--pink); transition: color 0.3s ease; }
-      #hud-weight.lean { color: var(--mint); }
-      #hud-close { color: var(--amber); }
-
-      .hud-weight-bar {
-        width: 60px;
-        height: 4px;
+      .hud-subline {
+        display: flex;
+        align-items: center;
+        gap: 12px;
         margin-top: 2px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.16);
-        overflow: hidden;
-      }
-
-      .hud-weight-fill {
-        height: 100%;
-        width: 100%;
-        background: linear-gradient(90deg, #6df7ad, #ff8fb4);
-        transform-origin: left center;
-        transition: transform 0.1s linear;
-      }
-
-      /* Tier badge: sits top-left on desktop, folded cleanly under HUD pill on mobile portrait! */
-      #tier-badge {
-        padding: 4px 10px;
-        border-radius: 6px;
-        background: rgba(12, 16, 22, 0.52);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.12em;
+        font-variant-numeric: tabular-nums;
+        font-size: clamp(12px, 1.5vw, 15px);
+        font-weight: 900;
+        letter-spacing: 0.1em;
         text-transform: uppercase;
-        color: rgba(255, 245, 225, 0.85);
-        white-space: nowrap;
+        text-shadow: var(--edge-sm);
       }
 
-      @media (min-width: 780px) {
-        #tier-badge {
-          pointer-events: none;
-          opacity: 0;
-          transition: opacity 0.3s ease;
-        }
-        #tier-badge.visible { opacity: 1; }
-      }
+      #hud-weight { color: var(--pink); }
+      #hud-weight.lean { color: var(--mint); }
+      #hud-close { color: var(--sign-yellow); }
+      #tier-badge { color: rgba(244, 243, 235, 0.82); font-size: 11px; margin-top: 1px; letter-spacing: 0.12em; text-shadow: var(--edge-sm); }
 
-      @media (max-width: 779px) {
-        #hud {
-          top: max(12px, env(safe-area-inset-top));
-          left: max(12px, env(safe-area-inset-left));
-          transform: translateY(-10px);
-          align-items: flex-start;
-        }
-        #hud.visible {
-          transform: translateY(0);
-        }
-        .hud-strip {
-          gap: 14px;
-          padding: 7px 14px;
-        }
-        .hud-stat { min-width: 48px; }
-        #tier-badge {
-          font-size: 9px;
-          padding: 3px 8px;
-          margin-left: 6px;
-          display: none;
-        }
-        #tier-badge.visible { display: inline-block; }
-        .icon-btn, #btn-pause {
-          min-height: 48px;
-          min-width: 48px;
-          padding: 0 13px;
-        }
-        .start-btn { min-height: 54px; }
-        #title-overlay {
-          padding-bottom: max(98px, calc(env(safe-area-inset-bottom) + 84px));
-        }
-      }
-
-      /* Top-right Pause button (Active Run only) */
+      /* Bare top-right pause button (zero background box!) */
       #btn-pause {
         position: fixed;
-        top: max(14px, env(safe-area-inset-top));
-        right: max(14px, env(safe-area-inset-right));
+        top: max(8px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
         cursor: pointer;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        background: rgba(12, 16, 22, 0.62);
-        backdrop-filter: blur(8px);
-        color: var(--ink);
+        border: none;
+        background: transparent;
+        color: rgba(244, 243, 235, 0.82);
         font-weight: 900;
-        font-size: 13px;
-        letter-spacing: 0.08em;
-        min-width: 40px;
-        min-height: 40px;
-        border-radius: 10px;
+        font-size: 20px;
+        letter-spacing: 0.12em;
+        text-shadow: var(--edge-sm);
+        min-width: 48px;
+        min-height: 48px;
         display: none;
         align-items: center;
         justify-content: center;
         z-index: 25;
       }
-
       #btn-pause.visible { display: inline-flex; }
 
-      /* Close-call floating toast */
+      /* Bare ephemeral road-sign callout */
       #callout {
         position: fixed;
-        top: 23%;
+        top: 27%;
         left: 50%;
-        transform: translate(-50%, -50%) scale(0.85);
+        transform: translate(-50%, -50%) scale(0.9);
         font-weight: 900;
-        font-style: italic;
-        font-size: clamp(19px, 3.6vw, 34px);
-        letter-spacing: 0.05em;
-        color: #ffd369;
-        text-shadow: 0 3px 0 rgba(110, 42, 0, 0.9), 0 0 24px rgba(255, 175, 45, 0.72);
+        font-size: clamp(20px, 3.8vw, 34px);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--sign-yellow);
+        text-shadow: var(--edge-shadow);
         pointer-events: none;
         opacity: 0;
-        transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.2, 1.35, 0.35, 1);
+        transition: opacity 0.12s ease, transform 0.15s ease-out;
         white-space: nowrap;
         z-index: 16;
       }
+      #callout.show { opacity: 1; transform: translate(-50%, -50%) scale(1.02); }
 
-      #callout.show {
-        opacity: 1;
-        transform: translate(-50%, -50%) scale(1.04);
-      }
-
-      /* Corner minimal icon buttons — above Game Over modal (z: 40), hidden on mobile Active Run per IA.md! */
+      /* Minimal corner bare text toggles (Title / GameOver; desktop active run shows CAM/SFX barely!) */
       #corner-controls {
         position: fixed;
-        bottom: max(14px, env(safe-area-inset-bottom));
-        right: max(14px, env(safe-area-inset-right));
+        bottom: max(10px, env(safe-area-inset-bottom));
+        right: max(10px, env(safe-area-inset-right));
         display: flex;
-        gap: 8px;
+        gap: 2px;
         z-index: 40;
       }
-
-      .icon-btn {
-        cursor: pointer;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        background: rgba(12, 16, 22, 0.68);
-        backdrop-filter: blur(8px);
-        color: rgba(255, 248, 232, 0.92);
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        padding: 0 13px;
-        min-height: 38px;
-        min-width: 44px;
-        border-radius: 9px;
-        transition: background 0.15s ease, transform 0.12s ease;
-      }
-
-      .icon-btn:hover { background: rgba(28, 36, 48, 0.9); transform: translateY(-1px); }
-
-      @media (pointer: coarse), (max-width: 779px) {
-        .icon-btn, #btn-pause {
-          min-height: 48px;
-          min-width: 48px;
-          padding: 0 14px;
-          font-size: 11px;
-        }
-        .start-btn { min-height: 54px; }
-        #title-overlay {
-          padding-bottom: max(98px, calc(env(safe-area-inset-bottom) + 84px));
-        }
-      }
-
-      /* Per IA.md: keep WX out of Active Run, and hide entire bottom bar during Mobile Active Run! */
       body.state-playing #btn-weather { display: none; }
       @media (max-width: 779px) {
         body.state-playing #corner-controls,
-        body.state-intro #corner-controls {
-          display: none;
-        }
+        body.state-intro #corner-controls { display: none; }
       }
 
-      /* Pause overlay sheet */
-      #pause-overlay {
+      /* Solid flat highway-sign plate sheets for Pause & Game Over (ZERO backdrop blur modal!) */
+      #pause-overlay, #gameover {
         position: fixed;
         inset: 0;
         display: flex;
         align-items: center;
         justify-content: center;
-        background: rgba(8, 12, 18, 0.68);
-        backdrop-filter: blur(5px);
+        background: rgba(6, 9, 14, 0.56);
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.2s ease;
-        z-index: 35;
-      }
-
-      #pause-overlay.visible {
-        opacity: 1;
-        pointer-events: auto;
-      }
-
-      .pause-toggles {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 8px;
-        margin: 14px 0 18px;
-      }
-
-      /* Game Over highway-sign modal */
-      #gameover {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: radial-gradient(circle at center, rgba(10, 12, 18, 0.25), rgba(8, 10, 14, 0.72));
-        backdrop-filter: blur(4px);
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.25s ease;
         z-index: 30;
         padding: 16px;
       }
+      #pause-overlay { z-index: 35; }
+      #pause-overlay.visible, #gameover.visible { opacity: 1; pointer-events: auto; }
 
-      #gameover.visible {
-        opacity: 1;
-        pointer-events: auto;
-      }
-
-      .go-card {
-        width: min(92vw, 430px);
-        border-radius: 14px;
-        padding: 24px 24px 20px;
-        background: linear-gradient(180deg, rgba(12, 60, 40, 0.95), rgba(10, 22, 20, 0.97));
-        border: 2.5px solid rgba(245, 245, 232, 0.88);
-        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 0 4px rgba(10, 14, 20, 0.55);
+      .sign-sheet {
+        width: min(92vw, 420px);
+        padding: 24px 22px 20px;
+        background: var(--sign-green);
+        border: 4px solid var(--sign-border);
+        border-radius: 8px;
+        box-shadow: 0 10px 0 rgba(0, 0, 0, 0.52), 0 24px 60px rgba(0, 0, 0, 0.72);
         text-align: center;
       }
 
-      .go-tag {
+      .sign-tag {
         display: inline-block;
+        background: var(--sign-yellow);
+        color: #141210;
         font-size: 11px;
         font-weight: 900;
         letter-spacing: 0.16em;
-        color: #161616;
-        background: var(--amber);
-        padding: 3px 10px;
-        border-radius: 4px;
-        margin-bottom: 8px;
+        padding: 4px 10px;
+        border-radius: 3px;
+        margin-bottom: 10px;
       }
 
-      .go-title {
-        font-size: clamp(26px, 5vw, 36px);
+      .sign-headline {
+        font-size: clamp(28px, 5.2vw, 38px);
         font-weight: 900;
-        letter-spacing: 0.03em;
+        letter-spacing: 0.04em;
         line-height: 1.05;
         margin-bottom: 16px;
-        text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+        text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
       }
 
-      .go-grid {
+      .sign-grid {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
-        gap: 9px;
+        gap: 8px;
         margin-bottom: 16px;
       }
 
-      .go-cell {
-        background: rgba(0, 0, 0, 0.28);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 9px;
-        padding: 9px 8px;
+      .sign-cell {
+        border: 1.5px solid rgba(236, 234, 224, 0.35);
+        background: var(--sign-green-dark);
+        border-radius: 4px;
+        padding: 9px 6px;
       }
-
-      .go-cell-label {
+      .sign-cell-label {
         font-size: 10px;
-        font-weight: 700;
+        font-weight: 800;
         letter-spacing: 0.14em;
-        text-transform: uppercase;
         color: var(--ink-dim);
+        text-transform: uppercase;
       }
-
-      .go-cell-val {
+      .sign-cell-val {
         font-variant-numeric: tabular-nums;
         font-size: 21px;
         font-weight: 900;
         margin-top: 2px;
       }
+      .sign-cell-val.mint { color: var(--mint); }
+      .sign-cell-val.amber { color: var(--sign-yellow); }
+      .sign-cell-val.pink { color: var(--pink); }
 
-      .go-cell-val.pink { color: var(--pink); }
-      .go-cell-val.amber { color: var(--amber); }
-      .go-cell-val.mint { color: var(--mint); }
+      .sign-actions { display: flex; flex-direction: column; gap: 9px; }
+      .sign-row { display: flex; gap: 9px; }
+      .sign-row > button { flex: 1; }
+      .pause-toggles { display: flex; justify-content: center; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
 
-      .go-actions {
-        display: flex;
-        flex-direction: column;
-        gap: 9px;
-      }
-
-      .go-row {
-        display: flex;
-        gap: 9px;
-      }
-
-      .go-row > button { flex: 1; }
-
-      .go-sub {
+      .sign-sub {
         margin-top: 10px;
-        font-size: 11px;
-        color: rgba(255, 245, 225, 0.72);
-        letter-spacing: 0.08em;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
         text-transform: uppercase;
+        color: rgba(244, 243, 235, 0.78);
       }
 
       #flash {
         position: fixed;
         inset: 0;
         pointer-events: none;
-        background: radial-gradient(circle at 50% 60%, rgba(255, 232, 198, 0.42), rgba(255, 110, 80, 0.16));
+        background: radial-gradient(circle at 50% 60%, rgba(255, 232, 198, 0.38), rgba(255, 110, 80, 0.14));
         opacity: 0;
-        transition: opacity 0.24s ease;
+        transition: opacity 0.22s ease;
         z-index: 14;
       }
     </style>
   </head>
   <body class="state-title">
-    <h1 class="sr-only">HIGHWAY PIG — 3D Wet-Asphalt Survival Runner (140 kg to 52 kg)</h1>
+    <h1 class="sr-only">HIGHWAY PIG — Continuous Free-Roam 3D Motorway Runner (140 kg to 52 kg)</h1>
     <div id="app"></div>
 
+    <!-- Pure bare road-sign typography directly over sky (NO box, NO blur!) -->
     <div id="hud">
-      <div class="hud-strip">
-        <div class="hud-stat">
-          <span class="hud-label">Meters</span>
-          <span class="hud-val" id="hud-meters">0</span>
-        </div>
-        <div class="hud-stat">
-          <span class="hud-label">Weight</span>
-          <span class="hud-val" id="hud-weight">140 kg</span>
-          <div class="hud-weight-bar"><div class="hud-weight-fill" id="hud-weight-fill"></div></div>
-        </div>
-        <div class="hud-stat">
-          <span class="hud-label">Close</span>
-          <span class="hud-val" id="hud-close">0</span>
-        </div>
+      <div id="hud-meters">0 m</div>
+      <div class="hud-subline">
+        <span id="hud-weight">140 KG</span>
+        <span id="hud-close">CLOSE 0</span>
       </div>
-      <div id="tier-badge">140 KG · HEAVY BOAR · HOP</div>
+      <div id="tier-badge">HEAVY BOAR · HOP</div>
     </div>
 
     <button id="btn-pause" type="button" aria-label="Pause game">II</button>
-
     <div id="callout">CLOSE +5</div>
     <div id="flash"></div>
 
     <div id="title-overlay">
-      <button class="start-btn" id="btn-start" type="button">DROP &amp; RUN</button>
-      <div class="key-hint" id="title-hint">A/D Lanes · Space/↑ Hop · S Slide · W Weather · V Cam</div>
+      <button class="plate-btn" id="btn-start" type="button">DROP &amp; RUN</button>
+      <div class="key-hint" id="title-hint">Hold A/D Steer · Space/↑ Hop · S Slide · W Weather · V Cam</div>
     </div>
 
     <div id="pause-overlay">
-      <div class="go-card">
-        <div class="go-tag">PAUSED</div>
-        <div class="go-title" id="pause-stats">0 m · 140 kg</div>
+      <div class="sign-sheet">
+        <div class="sign-tag">PAUSED</div>
+        <div class="sign-headline" id="pause-stats">0 m · 140 KG</div>
         <div class="pause-toggles">
-          <button class="icon-btn" id="p-wx" type="button">WX: TWILIGHT</button>
-          <button class="icon-btn" id="p-cam" type="button">CAM: 3P</button>
-          <button class="icon-btn" id="p-sfx" type="button">SFX: ON</button>
+          <button class="plate-btn-dark" id="p-wx" type="button">WX: TWILIGHT</button>
+          <button class="plate-btn-dark" id="p-cam" type="button">CAM: 3P</button>
+          <button class="plate-btn-dark" id="p-sfx" type="button">SFX: ON</button>
         </div>
-        <div class="go-actions">
-          <button class="start-btn" id="btn-resume" type="button" style="width:100%;">RESUME</button>
-          <div class="go-row">
-            <button class="btn-secondary" id="btn-pause-restart" type="button">RESTART</button>
-            <button class="btn-secondary" id="btn-pause-title" type="button">TITLE</button>
+        <div class="sign-actions">
+          <button class="plate-btn" id="btn-resume" type="button" style="width:100%;">RESUME</button>
+          <div class="sign-row">
+            <button class="plate-btn-dark" id="btn-pause-restart" type="button">RESTART</button>
+            <button class="plate-btn-dark" id="btn-pause-title" type="button">TITLE</button>
           </div>
         </div>
       </div>
     </div>
 
     <div id="gameover">
-      <div class="go-card">
-        <div class="go-tag" id="go-tag">BACK ON THE TRUCK</div>
-        <div class="go-title" id="go-title">140 KG → 96 KG</div>
-        <div class="go-grid">
-          <div class="go-cell">
-            <div class="go-cell-label">Distance</div>
-            <div class="go-cell-val" id="go-meters">0 m</div>
+      <div class="sign-sheet">
+        <div class="sign-tag" id="go-tag">BACK ON THE TRUCK</div>
+        <div class="sign-headline" id="go-title">140 KG → 96 KG</div>
+        <div class="sign-grid">
+          <div class="sign-cell">
+            <div class="sign-cell-label">Distance</div>
+            <div class="sign-cell-val" id="go-meters">0 m</div>
           </div>
-          <div class="go-cell">
-            <div class="go-cell-label">Weight Lost</div>
-            <div class="go-cell-val mint" id="go-lost">-0 kg</div>
+          <div class="sign-cell">
+            <div class="sign-cell-label">Weight Lost</div>
+            <div class="sign-cell-val mint" id="go-lost">-0 kg</div>
           </div>
-          <div class="go-cell">
-            <div class="go-cell-label">Best Run</div>
-            <div class="go-cell-val amber" id="go-best">0 m</div>
+          <div class="sign-cell">
+            <div class="sign-cell-label">Best Run</div>
+            <div class="sign-cell-val amber" id="go-best">0 m</div>
           </div>
-          <div class="go-cell">
-            <div class="go-cell-label">Lightest Ever</div>
-            <div class="go-cell-val pink" id="go-lightest">140 kg</div>
-          </div>
-        </div>
-        <div class="go-actions">
-          <button class="start-btn" id="btn-retry" type="button" style="width:100%;">DROP AGAIN</button>
-          <div class="go-row">
-            <button class="btn-secondary" id="btn-share" type="button">SHARE ON X</button>
-            <button class="btn-secondary" id="btn-go-title" type="button">TITLE</button>
+          <div class="sign-cell">
+            <div class="sign-cell-label">Lightest Ever</div>
+            <div class="sign-cell-val pink" id="go-lightest">140 kg</div>
           </div>
         </div>
-        <div class="go-sub" id="go-sub">Space / Enter to restart · W weather · V snout cam</div>
+        <div class="sign-actions">
+          <button class="plate-btn" id="btn-retry" type="button" style="width:100%;">DROP AGAIN</button>
+          <div class="sign-row">
+            <button class="plate-btn-alt" id="btn-share" type="button">SHARE ON X</button>
+            <button class="plate-btn-dark" id="btn-go-title" type="button">TITLE</button>
+          </div>
+        </div>
+        <div class="sign-sub" id="go-sub">Space / Enter to restart · W weather · V snout cam</div>
       </div>
     </div>
 
     <div id="corner-controls">
-      <button class="icon-btn" id="btn-weather" type="button" title="Cycle weather (W)">WX: TWILIGHT</button>
-      <button class="icon-btn" id="btn-cam" type="button" title="Toggle camera (V)">CAM: 3P</button>
-      <button class="icon-btn" id="btn-mute" type="button" title="Toggle audio (M)">SFX: ON</button>
+      <button class="bare-btn" id="btn-weather" type="button" title="Cycle weather (W)">WX: TWILIGHT</button>
+      <button class="bare-btn" id="btn-cam" type="button" title="Toggle camera (V)">CAM: 3P</button>
+      <button class="bare-btn" id="btn-mute" type="button" title="Toggle audio (M)">SFX: ON</button>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

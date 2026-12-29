@@ -271,6 +271,20 @@ export class HighwayRoadside {
       // Distant taller mountain/hill ridge layer for rich depth parallax
       scene.add(buildRidgeRibbon(0, side * (GUARDRAIL_X + 46), 480, 26.0, side === 1 ? 2.7 : 5.9, 0x131922));
     }
+
+    // Subtle distant twilight valley/town pinprick lights (keeps dusk/storm mountains alive, not dead black!)
+    const townLightWarm = new MeshStandardMaterial({ color: 0xffd596, emissive: 0xffad42, emissiveIntensity: 2.2 });
+    const townLightCool = new MeshStandardMaterial({ color: 0xd0e6ff, emissive: 0x8fbaff, emissiveIntensity: 1.8 });
+    const pinGeo = new BoxGeometry(0.45, 0.32, 0.45);
+    for (let i = 0; i < 64; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const lx = side * (GUARDRAIL_X + 24 + ((i * 19) % 34));
+      const ly = 2.0 + ((i * 13) % 14) * 0.65;
+      const lz = 180 - ((i * 29) % 360);
+      const pin = new Mesh(pinGeo, i % 4 === 0 ? townLightCool : townLightWarm);
+      pin.position.set(lx, ly, lz);
+      scene.add(pin);
+    }
   }
 
   update(dt: number, speed: number): void {

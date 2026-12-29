@@ -13,6 +13,7 @@
 import {
   AdditiveBlending,
   BoxGeometry,
+  CanvasTexture,
   ConeGeometry,
   CylinderGeometry,
   ExtrudeGeometry,
@@ -23,7 +24,26 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   Shape,
+  Sprite,
+  SpriteMaterial,
 } from 'three';
+
+function createGlareSpriteTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0.0, 'rgba(255,248,232,1.0)');
+  grad.addColorStop(0.18, 'rgba(255,228,175,0.68)');
+  grad.addColorStop(0.45, 'rgba(255,198,125,0.18)');
+  grad.addColorStop(1.0, 'rgba(255,180,95,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
 import {
   createConcreteTexture,
   createContactShadowTexture,
@@ -95,10 +115,11 @@ const SHARED = (() => {
     emissiveIntensity: 2.05,
     roughness: 0.15,
   });
-  const beamMat = new MeshBasicMaterial({
-    color: 0xffe5b8,
+  const beamMat = new SpriteMaterial({
+    map: createGlareSpriteTexture(),
+    color: 0xffe4b8,
     transparent: true,
-    opacity: 0.048,
+    opacity: 0.55,
     blending: AdditiveBlending,
     depthWrite: false,
   });
@@ -248,8 +269,10 @@ const SHARED = (() => {
 })();
 
 export function setWeatherBeamOpacity(opacity: number): void {
-  SHARED.beamMat.opacity = opacity;
-  SHARED.beamMat.visible = opacity > 0.002;
+  // Scale radial lens glare sprite intensity softly per weather (0 in bright sunny noon!)
+  const scaled = Math.min(0.88, opacity * 10.5);
+  SHARED.beamMat.opacity = scaled;
+  SHARED.beamMat.visible = scaled > 0.01;
 }
 
 function addContactShadow(parent: Group, width: number, length: number): void {
@@ -283,11 +306,13 @@ function addBox(parent: Group, mat: MeshStandardMaterial | MeshPhysicalMaterial,
   return m;
 }
 
-function addHeadlightBeam(parent: Group, x: number, y: number, z: number, length: number, radius: number): void {
-  const cone = new Mesh(SHARED.beamGeo, SHARED.beamMat);
-  cone.scale.set(radius, radius * 0.52, length);
-  cone.position.set(x, y - 0.14, z + length * 0.5);
-  parent.add(cone);
+function addHeadlightBeam(parent: Group, x: number, y: number, z: number, _length: number, radius: number): void {
+  // Soft radial Mie-scattered lens glare sprite (NO hard paper-triangle cones!)
+  const sprite = new Sprite(SHARED.beamMat);
+  sprite.position.set(x, y, z + 0.14);
+  const s = radius * 2.15;
+  sprite.scale.set(s * 1.35, s * 0.85, 1);
+  parent.add(sprite);
 }
 
 /** Hero Livestock Transport Truck (sculpted cab + open slatted wooden trailer + hinged tailgate!) */
