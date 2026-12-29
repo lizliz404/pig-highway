@@ -3,7 +3,7 @@
  * - ZERO HDRI download (procedural 7-octave sky + PMREM bakes locally in ~8ms at 0 KB!).
  * - ZERO KTX2/Basis WASM transcoder (all GLBs now use native browser `EXT_texture_webp`!).
  * - Progressive 2-stage non-blocking boot:
- *   1. `loadPriorityAssets()` -> `pig.glb` (269 KB) + `semi.glb` (248 KB) = ~517 KB!
+ *   1. `loadPriorityAssets(onProgress)` -> `pig.glb` + `semi.glb` with real byte-stage progress (20% -> 88%).
  *   2. `loadBackgroundAssets()` -> streams `sedan`, `suv`, `van` + PBR asphalt/concrete maps silently!
  */
 import {
@@ -83,12 +83,20 @@ async function getGltfLoader(): Promise<GLTFLoader> {
   return sharedLoader;
 }
 
-async function loadGltfWithRetry(url: string, retries = 2): Promise<GLTF> {
+async function loadGltfWithRetry(
+  url: string,
+  retries = 2,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<GLTF> {
   const loader = await getGltfLoader();
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      return await loader.loadAsync(url);
+      return await loader.loadAsync(url, (evt) => {
+        if (onProgress && evt.lengthComputable && evt.total > 0) {
+          onProgress(evt.loaded, evt.total);
+        }
+      });
     } catch (err) {
       lastErr = err;
       if (attempt < retries) {
@@ -99,11 +107,52 @@ async function loadGltfWithRetry(url: string, retries = 2): Promise<GLTF> {
   throw lastErr;
 }
 
-export async function loadPriorityAssets(): Promise<PriorityAssets> {
+/**
+ * Loads `pig.glb` + `semi.glb` in parallel and reports monotonic progress
+ * across real boot stages (`20%` → `65%` → `90%`; caller emits `100%` on mount).
+ */
+export async function loadPriorityAssets(
+  onProgress?: (pct: number) => void,
+): Promise<PriorityAssets> {
+  const totals = [198_000, 166_000];
+  const loaded = [0, 0];
+  let finished = 0;
+  let lastPct = 20;
+
+  const emit = (floorPct: number) => {
+    const sumLoaded = loaded[0] + loaded[1];
+    const sumTotal = Math.max(1, totals[0] + totals[1]);
+    const ratio = Math.min(1, sumLoaded / sumTotal);
+    const pct = Math.max(lastPct, floorPct, Math.round(20 + ratio * 70));
+    lastPct = Math.min(92, pct);
+    onProgress?.(lastPct);
+  };
+
+  onProgress?.(20);
+
   const [pig, semi] = await Promise.all([
-    loadGltfWithRetry('./assets/models/pig.glb'),
-    loadGltfWithRetry('./assets/models/semi.glb'),
+    loadGltfWithRetry('./assets/models/pig.glb', 2, (l, t) => {
+      loaded[0] = l;
+      totals[0] = t;
+      emit(20);
+    }).then((gltf) => {
+      loaded[0] = totals[0];
+      finished += 1;
+      emit(finished === 1 ? 65 : 90);
+      return gltf;
+    }),
+    loadGltfWithRetry('./assets/models/semi.glb', 2, (l, t) => {
+      loaded[1] = l;
+      totals[1] = t;
+      emit(20);
+    }).then((gltf) => {
+      loaded[1] = totals[1];
+      finished += 1;
+      emit(finished === 1 ? 65 : 90);
+      return gltf;
+    }),
   ]);
+
   return { pig, semi };
 }
 

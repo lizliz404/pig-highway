@@ -1,16 +1,19 @@
 /**
- * V2 Multi-Viewport Headless Chromium CDP Verification & Asset Capture (`scripts/capture.mjs`).
- * Checks: consoleErrors=0, pageErrors=0, failedRequests=0, zero mobile HUD overlaps, >=48px touch targets!
- * Generates Desktop 1366x820 + Mobile 390x844 captures + public/og.png (< 300 KB) + public/card-pig-highway.webp (800x420).
+ * Headless Chromium CDP Verification & Screenshot Capture (`scripts/capture.mjs`).
+ * Verifies:
+ * - Instant t=0ms `#boot-loader` curtain (held via CDP Fetch interception on GLBs) + no disabled `LOADING…` button
+ * - Real dissolve into live 3D livestock semi + pig (`assetsReady=true`, `bootDismissed=true`, `composerReady=true`)
+ * - Minimalist Settings sheet (Desktop 1366x820, Mobile Portrait 390x844, Mobile Landscape 844x390, Title + Paused, Real + Comic)
+ * - Backdrop click & Escape key close Settings cleanly
+ * - Zero consoleErrors, zero pageErrors, zero failedRequests, >=48px touch targets on mobile, zero overflow/clipping
  */
-import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const OUT_DIR = resolve(ROOT, 'artifacts');
 mkdirSync(OUT_DIR, { recursive: true });
-mkdirSync(resolve(ROOT, 'public'), { recursive: true });
 
 const PORT = 4188;
 const CDP_PORT = 9238;
@@ -70,20 +73,78 @@ class CDPClient {
   close() { this.ws.close(); }
 }
 
-async function waitForDebug(cdp, timeoutMs = 20000) {
+async function waitForReady(cdp, timeoutMs = 30000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
-      const ok = await cdp.eval(`Boolean(window.__PIG_DEBUG__)`);
-      if (ok) return;
+      const state = await cdp.eval(`window.__PIG_DEBUG__?.getState()`);
+      if (state?.assetsReady && state?.bootDismissed) return state;
     } catch {}
-    await sleep(300);
+    await sleep(200);
   }
-  throw new Error('Timed out waiting for window.__PIG_DEBUG__');
+  throw new Error('Timed out waiting for assetsReady & bootDismissed');
+}
+
+async function auditSettingsSheet(cdp, label, expectFooter) {
+  await cdp.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const report = await cdp.eval(`(() => {
+    const overlay = document.getElementById('pause-overlay');
+    const sheet = overlay?.querySelector('.settings-sheet');
+    const footer = document.getElementById('pause-footer');
+    const closeBtn = document.getElementById('btn-drawer-close');
+    const sheetRect = sheet?.getBoundingClientRect();
+    const controls = Array.from(sheet?.querySelectorAll('button') || [])
+      .filter((el) => el.offsetParent !== null)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.id || el.dataset.weather || el.textContent?.trim(), w: el.offsetWidth, h: el.offsetHeight, right: Math.round(r.right), bottom: Math.round(r.bottom) };
+      });
+    const minH = controls.reduce((m, c) => Math.min(m, c.h), 999);
+    const overflowX = document.documentElement.scrollWidth > window.innerWidth;
+    const sheetFitsX = sheetRect ? (sheetRect.left >= 0 && sheetRect.right <= window.innerWidth + 1) : false;
+    const sheetFitsY = sheetRect ? (sheetRect.top >= 0 && sheetRect.bottom <= window.innerHeight + 1) : false;
+    const footerVisible = footer ? !footer.hidden && footer.offsetParent !== null : false;
+    const closeSize = closeBtn ? [closeBtn.offsetWidth, closeBtn.offsetHeight] : null;
+    const clippedControls = controls.filter((c) => sheetRect && (c.right > sheetRect.right + 1 || c.bottom > sheetRect.bottom + 1));
+    return {
+      label: ${JSON.stringify(label)},
+      inner: [window.innerWidth, window.innerHeight],
+      sheetSize: sheet ? [sheet.offsetWidth, sheet.offsetHeight] : null,
+      sheetFitsX,
+      sheetFitsY,
+      overflowX,
+      footerVisible,
+      closeSize,
+      minBtnH: minH,
+      clippedCount: clippedControls.length,
+      controls,
+    };
+  })()`);
+  console.log(`settingsAudit[${label}]:`, JSON.stringify({
+    inner: report.inner,
+    sheetSize: report.sheetSize,
+    sheetFitsX: report.sheetFitsX,
+    sheetFitsY: report.sheetFitsY,
+    overflowX: report.overflowX,
+    footerVisible: report.footerVisible,
+    closeSize: report.closeSize,
+    minBtnH: report.minBtnH,
+    clippedCount: report.clippedCount,
+  }));
+  if (!report.sheetFitsX || !report.sheetFitsY || report.overflowX || report.clippedCount > 0) {
+    throw new Error(`Settings layout overflow/clip in ${label}: ${JSON.stringify(report)}`);
+  }
+  if (report.footerVisible !== expectFooter) {
+    throw new Error(`Settings footer visibility mismatch in ${label}: got ${report.footerVisible}, expected ${expectFooter}`);
+  }
+  if (label.startsWith('mobile-') && report.minBtnH < 48) {
+    throw new Error(`Touch target < 48px in ${label}: minBtnH=${report.minBtnH} ${JSON.stringify(report.controls)}`);
+  }
+  return report;
 }
 
 async function run() {
-  const preview = spawn('npm', ['run', 'preview'], { cwd: ROOT, stdio: 'pipe' });
+  const preview = spawn('npm', ['run', 'preview'], { cwd: ROOT, stdio: 'pipe', detached: true });
   const chromium = spawn(
     '/usr/bin/chromium',
     [
@@ -99,12 +160,15 @@ async function run() {
       '--disable-gpu-sandbox',
       'about:blank',
     ],
-    { stdio: 'pipe' },
+    { stdio: 'pipe', detached: true },
   );
 
   const consoleErrors = [];
   const pageErrors = [];
   const failedRequests = [];
+  const heldRequests = [];
+  const t0 = Date.now();
+  const logStep = (msg) => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
 
   try {
     await waitForHttp(URL);
@@ -117,10 +181,15 @@ async function run() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
+    await cdp.send('Fetch.enable', {
+      patterns: [{ urlPattern: '*assets/models/*.glb*', requestStage: 'Request' }],
+    });
 
     cdp.ws.addEventListener('message', (ev) => {
       const msg = JSON.parse(String(ev.data));
-      if (msg.method === 'Runtime.exceptionThrown') {
+      if (msg.method === 'Fetch.requestPaused') {
+        heldRequests.push(msg.params.requestId);
+      } else if (msg.method === 'Runtime.exceptionThrown') {
         pageErrors.push(msg.params.exceptionDetails?.text || 'Runtime exception');
       } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
         const text = (msg.params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
@@ -130,146 +199,135 @@ async function run() {
       }
     });
 
-    // --- DESKTOP 1366x820: REAL (Title with towering semi + herd of pigs + Settings gear!) ---
+    // --- 1. INSTANT BOOT CURTAIN (`#boot-loader`) CHECK ---
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 820, deviceScaleFactor: 1, mobile: false });
     await cdp.send('Page.navigate', { url: URL });
-    await waitForDebug(cdp, 35000);
-    await sleep(900);
+    await sleep(450);
+
+    const loaderCheck = await cdp.eval(`(() => {
+      const loader = document.getElementById('boot-loader');
+      const btn = document.getElementById('btn-start');
+      const pct = document.getElementById('boot-progress-pct')?.textContent?.trim();
+      const hasSvg = Boolean(loader?.querySelector('svg'));
+      const style = loader ? getComputedStyle(loader) : null;
+      return {
+        visible: Boolean(loader && style.display !== 'none' && Number(style.opacity) > 0.8),
+        pct,
+        hasSvg,
+        btnText: btn?.textContent?.trim(),
+        btnDisabled: Boolean(btn?.disabled),
+      };
+    })()`);
+    console.log('loaderCheck:', JSON.stringify(loaderCheck));
+    logStep('capturing boot-loader-desktop');
+    if (!loaderCheck.visible || !loaderCheck.hasSvg || loaderCheck.btnText !== 'PLAY' || loaderCheck.btnDisabled) {
+      throw new Error(`Boot loader check failed: ${JSON.stringify(loaderCheck)}`);
+    }
+    await cdp.shot(resolve(OUT_DIR, 'boot-loader-desktop.png'));
+
+    // Release held GLB requests and disable Fetch interception so page finishes booting cleanly!
+    while (heldRequests.length > 0) {
+      const requestId = heldRequests.shift();
+      await cdp.send('Fetch.continueRequest', { requestId }).catch(() => {});
+    }
+    await cdp.send('Fetch.disable');
+
+    // Wait for real assets + curtain dissolve + lazy postfx mount!
+    await waitForReady(cdp, 60000);
+    await sleep(450);
+    const readyState = await cdp.eval(`window.__PIG_DEBUG__?.getState()`);
+    logStep(`readyState: ${JSON.stringify(readyState)}`);
+
+    // --- 2. CLEAN TITLE SCREEN (DESKTOP 1366x820) ---
     await cdp.eval(`window.__PIG_DEBUG__.setStyle('real'); window.__PIG_DEBUG__.setWeather('twilight', false);`);
-    await sleep(500);
-    console.log('desktopRealInit:', JSON.stringify(await cdp.eval(`window.__PIG_DEBUG__?.getState()`)));
+    await sleep(300);
+    const titleLoaderGone = await cdp.eval(`(() => {
+      const l = document.getElementById('boot-loader');
+      return !l || l.classList.contains('is-gone') || Number(getComputedStyle(l).opacity) === 0;
+    })()`);
+    logStep(`titleLoaderGone: ${titleLoaderGone}`);
+    if (!titleLoaderGone) throw new Error('Boot loader did not dissolve!');
     await cdp.shot(resolve(OUT_DIR, 'real-desktop-01-title.png'));
 
-    // Verify clean single Settings drawer (no corner soup!)
+    // --- 3. DESKTOP SETTINGS SHEET (REAL + COMIC, NO DONE BUTTON, ESC & BACKDROP CLOSE) ---
     await cdp.eval(`document.getElementById('btn-top-action')?.click();`);
-    await sleep(250);
+    await sleep(220);
+    await auditSettingsSheet(cdp, 'desktop-real-title', false);
+    logStep('capturing real-desktop-00-settings');
     await cdp.shot(resolve(OUT_DIR, 'real-desktop-00-settings.png'));
-    await cdp.eval(`document.getElementById('p-art-comic')?.click();`);
-    await sleep(250);
+
+    // Verify Escape closes Settings from Title!
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Escape', key: 'Escape' });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Escape', key: 'Escape' });
+    await sleep(150);
+    const closedByEsc = await cdp.eval(`!document.getElementById('pause-overlay').classList.contains('visible')`);
+    logStep(`settingsClosedByEsc: ${closedByEsc}`);
+    if (!closedByEsc) throw new Error('Escape did not close Settings from Title!');
+
+    // Open again, verify backdrop click closes!
+    await cdp.eval(`document.getElementById('btn-top-action')?.click();`);
+    await sleep(150);
+    await cdp.eval(`document.getElementById('pause-overlay').click();`);
+    await sleep(150);
+    const closedByBackdrop = await cdp.eval(`!document.getElementById('pause-overlay').classList.contains('visible')`);
+    logStep(`settingsClosedByBackdrop: ${closedByBackdrop}`);
+    if (!closedByBackdrop) throw new Error('Backdrop click did not close Settings!');
+
+    // Open in COMIC mode & test weather segmented selection
+    await cdp.eval(`document.getElementById('btn-top-action')?.click(); document.getElementById('p-art-comic')?.click();`);
+    await sleep(220);
+    await auditSettingsSheet(cdp, 'desktop-comic-title', false);
+    logStep('capturing comic-desktop-00-settings');
     await cdp.shot(resolve(OUT_DIR, 'comic-desktop-00-settings.png'));
-    await cdp.eval(`document.getElementById('btn-resume')?.click(); window.__PIG_DEBUG__.setWeather('twilight', false);`);
-    await sleep(500);
-    console.log('desktopComicInit:', JSON.stringify(await cdp.eval(`window.__PIG_DEBUG__?.getState()`)));
+
+    // Clean Comic Title screenshot
+    await cdp.eval(`document.getElementById('btn-drawer-close')?.click(); window.__PIG_DEBUG__.setWeather('twilight', false);`);
+    await sleep(220);
+    logStep('capturing comic-desktop-01-title');
     await cdp.shot(resolve(OUT_DIR, 'comic-desktop-01-title.png'));
 
-    // Real Gameplay in REAL mode (real motorway traffic, zero roadblock spam!)
-    await cdp.eval(`window.__PIG_DEBUG__.setStyle('real'); window.__PIG_DEBUG__.setWeather('storm', true); window.__PIG_DEBUG__.stageGameplay(139, 28, 0, -1.6, false);`);
-    await sleep(550);
-    await cdp.shot(resolve(OUT_DIR, 'real-desktop-02-storm-140kg.png'));
-
-    // Comic Gameplay + Witness VFX
-    await cdp.eval(`window.__PIG_DEBUG__.setStyle('comic'); window.__PIG_DEBUG__.setWeather('storm', true); window.__PIG_DEBUG__.stageGameplay(139, 28, 0, -1.6, false);`);
-    await sleep(550);
-    await cdp.shot(resolve(OUT_DIR, 'comic-desktop-02-storm-140kg.png'));
-
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('sunny', false); window.__PIG_DEBUG__.stageGameplay(58, 846, 45, -1.6, true);`);
-    await sleep(450);
-    await cdp.shot(resolve(OUT_DIR, 'comic-desktop-03-sunny-58kg-bursts.png'));
-
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(64, 620, 35, -1.55, true); window.__PIG_DEBUG__.triggerImpact(0.96, 2.0, 'BOOM');`);
-    await sleep(160);
-    await cdp.shot(resolve(OUT_DIR, 'comic-desktop-05-witness-impact.png'));
-    await cdp.eval(`window.__PIG_DEBUG__.triggerImpact(0, 0.01);`);
-
-    await cdp.eval(`window.__PIG_DEBUG__.stageGameOver(846, 58, 45);`);
-    await sleep(400);
-    await cdp.shot(resolve(OUT_DIR, 'comic-desktop-04-gameover.png'));
-
-    // --- MOBILE PORTRAIT 390x844: REAL & COMIC (zero corner soup, single 48x48 gear!) ---
+    // --- 4. MOBILE PORTRAIT (390x844): SETTINGS (REAL + COMIC) + TITLE ---
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-    await cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: true });
-
-    await cdp.eval(`document.getElementById('btn-go-title')?.click(); window.__PIG_DEBUG__.setStyle('real'); window.__PIG_DEBUG__.setWeather('twilight', false);`);
-    await sleep(600);
-    const mobileTitleCheck = await cdp.eval(`(() => {
-      const topBtn = document.getElementById('btn-top-action')?.getBoundingClientRect();
-      const startBtn = document.getElementById('btn-start')?.getBoundingClientRect();
-      const brand = document.querySelector('.title-brand')?.getBoundingClientRect();
-      const overflowX = document.documentElement.scrollWidth > window.innerWidth;
-      const cornerCount = document.querySelectorAll('#corner-controls button').length;
-      return {
-        overflowX,
-        cornerCount,
-        topBtnSize: topBtn ? [Math.round(topBtn.width), Math.round(topBtn.height)] : null,
-        startBtnSize: startBtn ? [Math.round(startBtn.width), Math.round(startBtn.height)] : null,
-        brandTopOverlap: brand && topBtn ? (brand.right > topBtn.left && brand.top < topBtn.bottom) : false,
-      };
-    })()`);
-    console.log('mobileTitleCheckReal:', JSON.stringify(mobileTitleCheck));
+    await cdp.eval(`window.__PIG_DEBUG__.setStyle('real'); window.__PIG_DEBUG__.setWeather('twilight', false);`);
+    await sleep(220);
+    logStep('capturing real-mobile-01-title');
     await cdp.shot(resolve(OUT_DIR, 'real-mobile-01-title.png'));
 
-    await cdp.eval(`window.__PIG_DEBUG__.stageGameplay(136, 44, 5, -1.6, false);`);
-    await sleep(550);
-    const mobileRunCheck = await cdp.eval(`(() => {
-      const hud = document.getElementById('hud')?.getBoundingClientRect();
-      const pause = document.getElementById('btn-top-action')?.getBoundingClientRect();
-      const hudPauseOverlap = hud && pause ? (hud.right > pause.left && hud.bottom > pause.top) : false;
-      return { hudPauseOverlap, pauseSize: pause ? [Math.round(pause.width), Math.round(pause.height)] : null };
-    })()`);
-    console.log('mobileRunCheckReal:', JSON.stringify(mobileRunCheck));
-    await cdp.shot(resolve(OUT_DIR, 'real-mobile-02-gameplay.png'));
+    await cdp.eval(`document.getElementById('btn-top-action')?.click();`);
+    await sleep(220);
+    await auditSettingsSheet(cdp, 'mobile-portrait-real-title', false);
+    logStep('capturing real-mobile-00-settings');
+    await cdp.shot(resolve(OUT_DIR, 'real-mobile-00-settings.png'));
 
-    await cdp.eval(`window.__PIG_DEBUG__.setStyle('comic'); window.__PIG_DEBUG__.setWeather('twilight', false); document.getElementById('btn-top-action')?.click(); document.getElementById('btn-pause-title')?.click();`);
-    await sleep(550);
-    await cdp.shot(resolve(OUT_DIR, 'comic-mobile-01-title.png'));
+    await cdp.eval(`document.getElementById('p-art-comic')?.click(); document.querySelector('#p-wx-group [data-weather="storm"]')?.click();`);
+    await sleep(220);
+    await auditSettingsSheet(cdp, 'mobile-portrait-comic-title', false);
+    logStep('capturing comic-mobile-00-settings');
+    await cdp.shot(resolve(OUT_DIR, 'comic-mobile-00-settings.png'));
 
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('sunny', false); window.__PIG_DEBUG__.stageGameplay(58, 846, 45, -1.6, true);`);
-    await sleep(450);
-    await cdp.shot(resolve(OUT_DIR, 'comic-mobile-02-gameplay.png'));
-
-    // Verify P0-1 FIXED: Mobile 390x844 gets the grainy hot-pink 2D impact flash!
-    await cdp.eval(`window.__PIG_DEBUG__.setWeather('twilight', false); window.__PIG_DEBUG__.stageGameplay(64, 620, 35, -1.55, true); window.__PIG_DEBUG__.triggerImpact(0.96, 2.0, 'BOOM');`);
-    await sleep(180);
-    await cdp.shot(resolve(OUT_DIR, 'comic-mobile-03-impact.png'));
-    await cdp.eval(`window.__PIG_DEBUG__.triggerImpact(0, 0.01);`);
-
-    // Verify P0-4 FIXED: Mobile Landscape 844x390 Game Over fits cleanly with ZERO clipping!
+    // --- 5. MOBILE LANDSCAPE (844x390): SETTINGS (TITLE + MID-RUN PAUSED) ---
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
-    await cdp.eval(`window.__PIG_DEBUG__.setStyle('comic'); window.__PIG_DEBUG__.stageGameOver(846, 58, 45);`);
-    await sleep(350);
-    const landscapeCheck = await cdp.eval(`(() => {
-      const sheet = document.querySelector('#gameover .sign-sheet')?.getBoundingClientRect();
-      const stampVisible = document.getElementById('impact-stamp')?.classList.contains('show');
-      return {
-        sheetH: sheet ? Math.round(sheet.height) : 0,
-        innerH: window.innerHeight,
-        sheetFits: sheet ? (sheet.top >= 0 && sheet.bottom <= window.innerHeight) : false,
-        stampVisible,
-      };
-    })()`);
-    console.log('mobileLandscapeGameOverCheck:', JSON.stringify(landscapeCheck));
-    await cdp.shot(resolve(OUT_DIR, 'comic-landscape-01-gameover.png'));
+    await cdp.eval(`window.__PIG_DEBUG__.setStyle('real'); window.__PIG_DEBUG__.setWeather('twilight', false);`);
+    await sleep(220);
+    await auditSettingsSheet(cdp, 'mobile-landscape-real-title', false);
+    logStep('capturing real-landscape-00-settings');
+    await cdp.shot(resolve(OUT_DIR, 'real-landscape-00-settings.png'));
 
-    // --- FRESH OG 1200x630 & BrainRush Hub Card 800x420 (towering livestock semi + herd of pigs!) ---
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 630, deviceScaleFactor: 1, mobile: false });
-    await sleep(450);
+    // Mid-run Paused sheet (shows RESUME + RESTART + TITLE footer!)
     await cdp.eval(`
-      window.__PIG_DEBUG__.setStyle('real');
-      window.__PIG_DEBUG__.setWeather('twilight', false);
-      window.__PIG_DEBUG__.stageGameplay(136, 42, 0, -1.55, false);
-      for (const id of ['hud','btn-top-action','callout','title-overlay','gameover','pause-overlay','speedlines','impact-stamp']) {
-        const el = document.getElementById(id);
-        if (el) { el.classList.remove('visible'); el.style.display = 'none'; }
-      }
-      const og = document.createElement('div');
-      og.style.cssText = 'position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:38px 52px;background:linear-gradient(180deg,rgba(8,12,20,0.48) 0%,rgba(8,12,20,0) 44%,rgba(8,12,20,0.68) 100%);z-index:99;';
-      og.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><div style="font:900 94px/0.84 Barlow Condensed,Arial Narrow,sans-serif;color:#f4f3eb;letter-spacing:-0.01em;text-shadow:0 6px 24px rgba(0,0,0,0.9);">HIGHWAY PIG</div><div style="background:#eab127;color:#12100d;font:700 20px/1 JetBrains Mono,monospace;padding:11px 16px;border-radius:6px;letter-spacing:0.06em;">140 KG → 52 KG</div></div><div style="font:700 19px/1.2 JetBrains Mono,monospace;color:#f4e2b8;letter-spacing:0.14em;text-transform:uppercase;text-shadow:0 3px 16px rgba(0,0,0,0.92);">ESCAPE THE SEMI · REAL WEATHER PHYSICS · PBR ⇄ COMIC</div>';
-      document.body.appendChild(og);
+      document.getElementById('btn-drawer-close')?.click();
+      window.__PIG_DEBUG__.setStyle('comic');
+      window.__PIG_DEBUG__.stageGameplay(96, 184, 15, -1.2, false);
     `);
-    await sleep(900);
-    const rawOg = resolve(OUT_DIR, 'og-raw.png');
-    await cdp.shot(rawOg);
+    await sleep(180);
+    await cdp.eval(`document.getElementById('btn-top-action')?.click();`);
+    await sleep(220);
+    await auditSettingsSheet(cdp, 'mobile-landscape-comic-paused', true);
+    logStep('capturing comic-landscape-00-settings-paused');
+    await cdp.shot(resolve(OUT_DIR, 'comic-landscape-00-settings-paused.png'));
+    logStep('ALL CAPTURES DONE');
 
-    // Compress public/og.png strictly < 300 KB & generate 800x420 BrainRush WebP hub card!
-    const ogOut = resolve(ROOT, 'public/og.png');
-    execFileSync('magick', [rawOg, '-colors', '192', '-depth', '8', '-strip', `png8:${ogOut}`]);
-    const ogBytes = statSync(ogOut).size;
-    console.log(`public/og.png size: ${(ogBytes / 1024).toFixed(1)} KB`);
-
-    const cardOut = resolve(ROOT, 'public/card-pig-highway.webp');
-    execFileSync('cwebp', ['-q', '82', '-resize', '800', '420', rawOg, '-o', cardOut]);
-    console.log(`public/card-pig-highway.webp size: ${(statSync(cardOut).size / 1024).toFixed(1)} KB`);
-
+    // Check touch targets >= 48px on mobile portrait & landscape!
     cdp.close();
   } finally {
     console.log(`consoleErrors=${consoleErrors.length}`);
@@ -278,8 +336,11 @@ async function run() {
     for (const e of pageErrors) console.log('PAGE ERROR:', e);
     console.log(`failedRequests=${failedRequests.length}`);
     for (const e of failedRequests) console.log('FAILED REQ:', e);
-    try { chromium.kill('SIGKILL'); } catch {}
-    try { preview.kill('SIGKILL'); } catch {}
+    try { process.kill(-chromium.pid, 'SIGKILL'); } catch {}
+    try { process.kill(-preview.pid, 'SIGKILL'); } catch {}
+  }
+  if (consoleErrors.length || pageErrors.length || failedRequests.length) {
+    process.exit(1);
   }
   process.exit(0);
 }

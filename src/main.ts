@@ -18,11 +18,9 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import type { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import {
   INTRO_BUMP_TIME,
@@ -42,7 +40,6 @@ import { PigGameState } from './game';
 import { ROAD_HALF_PLAYABLE_X, canClearObstacle } from './sim/weightEngine';
 import { HeroPig } from './view/pig';
 import { ComicFx } from './world/comicFx';
-import { ImpactShiftShader } from './world/impactPass';
 import { HighwayParticles } from './world/particles';
 import { detectQualityProfile } from './world/quality';
 import { WetHighwayRoad } from './world/road';
@@ -66,6 +63,32 @@ import {
   type WeatherId,
 } from './world/weather';
 
+const bootLoader = document.getElementById('boot-loader');
+const bootProgressFill = document.getElementById('boot-progress-fill');
+const bootProgressPct = document.getElementById('boot-progress-pct');
+
+let currentBootPct = 20;
+function setBootProgress(pct: number): void {
+  const clamped = Math.max(currentBootPct, Math.min(100, Math.round(pct)));
+  currentBootPct = clamped;
+  if (bootProgressFill) bootProgressFill.style.transform = `scaleX(${(clamped / 100).toFixed(3)})`;
+  if (bootProgressPct) bootProgressPct.textContent = `${clamped}%`;
+}
+
+let bootDismissed = false;
+function dismissBootLoader(): void {
+  if (bootDismissed || !bootLoader) return;
+  bootDismissed = true;
+  setBootProgress(100);
+  // Wait one painted frame so the live 3D livestock semi + pig are visibly underneath the dissolve!
+  requestAnimationFrame(() => {
+    bootLoader.classList.add('is-ready');
+    const finish = () => bootLoader.classList.add('is-gone');
+    bootLoader.addEventListener('transitionend', finish, { once: true });
+    window.setTimeout(finish, 650);
+  });
+}
+
 const app = document.getElementById('app')!;
 const titleOverlay = document.getElementById('title-overlay')!;
 const btnStart = document.getElementById('btn-start')!;
@@ -79,13 +102,15 @@ const icoPause = document.getElementById('ico-pause')!;
 const pauseOverlay = document.getElementById('pause-overlay')!;
 const drawerTag = document.getElementById('drawer-tag')!;
 const pauseStats = document.getElementById('pause-stats')!;
-const pauseRunActions = document.getElementById('pause-run-actions')!;
+const pauseFooter = document.getElementById('pause-footer')!;
 const btnResume = document.getElementById('btn-resume')!;
 const btnPauseRestart = document.getElementById('btn-pause-restart')!;
 const btnPauseTitle = document.getElementById('btn-pause-title')!;
-const pWx = document.getElementById('p-wx')!;
-const pCam = document.getElementById('p-cam')!;
+const wxButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#p-wx-group [data-weather]'));
+const pCam3p = document.getElementById('p-cam-3p')!;
+const pCam1p = document.getElementById('p-cam-1p')!;
 const pSfx = document.getElementById('p-sfx')!;
+const pSfxState = document.getElementById('p-sfx-state')!;
 const pArtReal = document.getElementById('p-art-real')!;
 const pArtComic = document.getElementById('p-art-comic')!;
 const hudEl = document.getElementById('hud')!;
@@ -172,63 +197,57 @@ async function boot(): Promise<void> {
   const particles = new HighwayParticles(scene, quality.rainCount, quality.sprayMaxParticles);
   const comicFx = new ComicFx(scene);
 
-  // Load ONLY pig.glb + semi.glb (~517 KB, zero WASM/HDRI!) to bring up the full towering livestock semi!
-  btnStart.textContent = 'LOADING…';
-  (btnStart as HTMLButtonElement).disabled = true;
+  let heroTruck: LivestockTruck | null = null;
+  let pig: HeroPig | null = null;
+  let assetsReady = false;
+  let pendingStart = false;
 
-  const priority = await loadPriorityAssets();
-  initPriorityVehicleAssets(priority);
-
-  const heroTruck = new LivestockTruck();
-  heroTruck.root.rotation.y = Math.PI;
-  scene.add(heroTruck.root);
-
-  const pig = new HeroPig(priority.pig);
-  scene.add(pig.root);
-  camera.add(pig.fpvRig);
-
-  btnStart.textContent = 'PLAY';
-  (btnStart as HTMLButtonElement).disabled = false;
-
-  // Pre-warm semi/barrier pools once priority assets arrive so Wave 1 never freezes!
-  for (const kind of ['semi', 'barrier'] as const) {
-    const tmp = acquireObstacle(kind, 0, -200, 1);
-    releaseObstacle(tmp);
-  }
-
-  // Stream sedan, suv, van + real PBR asphalt/concrete maps silently in the background!
-  loadBackgroundAssets()
-    .then((bg) => {
-      initBackgroundVehicleAssets(bg);
-      road.setPbrMaps(bg.asphalt);
-      roadside.setConcretePbr(bg.concrete);
-      for (const kind of ['sedan', 'van'] as const) {
-        const tmp = acquireObstacle(kind, 0, -200, 1);
-        releaseObstacle(tmp);
-      }
-      renderer.compile(scene, camera);
-    })
-    .catch((err) => console.warn('Background vehicle/PBR stream skipped:', err));
-
-  // Always mount EffectComposer + ImpactShiftShader so MOBILE gets The Witness 2D pink flash & Misregister too!
+  // Lazy-loaded post-processing (imported asynchronously AFTER Frame 1 renders!)
   let composer: EffectComposer | null = null;
   let bloomPass: UnrealBloomPass | null = null;
   let impactPass: ShaderPass | null = null;
-  if (quality.tier !== 'low') {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    if (quality.enableBloom) {
-      bloomPass = new UnrealBloomPass(
-        new Vector2(window.innerWidth * 0.5, window.innerHeight * 0.5),
-        activeWeather.bloomStrength,
-        0.34,
-        activeWeather.bloomThreshold,
-      );
-      composer.addPass(bloomPass);
-    }
-    impactPass = new ShaderPass(ImpactShiftShader);
-    composer.addPass(impactPass);
-    composer.addPass(new OutputPass());
+  let postFxLoading = false;
+
+  function initPostProcessingAsync(): void {
+    if (quality.tier === 'low' || postFxLoading || composer) return;
+    postFxLoading = true;
+    Promise.all([
+      import('three/examples/jsm/postprocessing/EffectComposer.js'),
+      import('three/examples/jsm/postprocessing/RenderPass.js'),
+      import('three/examples/jsm/postprocessing/ShaderPass.js'),
+      import('three/examples/jsm/postprocessing/UnrealBloomPass.js'),
+      import('three/examples/jsm/postprocessing/OutputPass.js'),
+      import('./world/impactPass'),
+    ])
+      .then(([{ EffectComposer }, { RenderPass }, { ShaderPass }, { UnrealBloomPass }, { OutputPass }, { ImpactShiftShader }]) => {
+        const w = Math.max(1, app.clientWidth || window.innerWidth);
+        const h = Math.max(1, app.clientHeight || window.innerHeight);
+        const nextComposer = new EffectComposer(renderer);
+        nextComposer.addPass(new RenderPass(scene, camera));
+        let nextBloom: UnrealBloomPass | null = null;
+        if (quality.enableBloom) {
+          const isComic = activeStyle === 'comic';
+          nextBloom = new UnrealBloomPass(
+            new Vector2(w * 0.5, h * 0.5),
+            isComic ? activeWeather.comic.bloomStrength : activeWeather.bloomStrength,
+            0.34,
+            isComic ? activeWeather.comic.bloomThreshold : activeWeather.bloomThreshold,
+          );
+          nextComposer.addPass(nextBloom);
+        }
+        const nextImpact = new ShaderPass(ImpactShiftShader);
+        nextImpact.uniforms.uComicMode.value = activeStyle === 'comic' ? 1.0 : 0.0;
+        nextComposer.addPass(nextImpact);
+        nextComposer.addPass(new OutputPass());
+        nextComposer.setSize(w, h);
+        bloomPass = nextBloom;
+        impactPass = nextImpact;
+        composer = nextComposer;
+      })
+      .catch((err) => {
+        postFxLoading = false;
+        console.warn('Post-processing lazy load skipped:', err);
+      });
   }
 
 // *The Witness* 2D Impact-Frame Shift state (140-200ms chromatic split + posterize + micro FOV punch!)
@@ -272,9 +291,20 @@ function syncToggleLabels(): void {
   pArtComic.classList.toggle('is-active', isComic);
   pArtComic.setAttribute('aria-selected', String(isComic));
 
-  pWx.textContent = activeWeather.shortLabel;
-  pCam.textContent = firstPerson ? '1P SNOUT' : '3P CHASE';
-  pSfx.textContent = audio.isMuted() ? 'OFF' : 'ON';
+  for (const btn of wxButtons) {
+    const active = btn.dataset.weather === activeWeatherId;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+
+  pCam3p.classList.toggle('is-active', !firstPerson);
+  pCam3p.setAttribute('aria-checked', String(!firstPerson));
+  pCam1p.classList.toggle('is-active', firstPerson);
+  pCam1p.setAttribute('aria-checked', String(firstPerson));
+
+  const soundOn = !audio.isMuted();
+  pSfx.setAttribute('aria-checked', String(soundOn));
+  pSfxState.textContent = soundOn ? 'ON' : 'OFF';
 }
 
 function applyWeather(id: WeatherId, notify = false): void {
@@ -413,8 +443,8 @@ game.events = {
   onBump: () => {
     audio.playLatchClang();
     audio.playSqueal(0.62);
-    const sp = new Vector3();
-    heroTruck.latchSparkAnchor.getWorldPosition(sp);
+    const sp = new Vector3(0, 1.3, game.truckZ);
+    if (heroTruck) heroTruck.latchSparkAnchor.getWorldPosition(sp);
     particles.emitSparks(sp.x, sp.y, sp.z, 28);
     particles.emitShards(sp.x, sp.y, sp.z, 22, 1.15);
     comicFx.pop('BOOM', sp.x, sp.y + 0.8, sp.z, 'dark', 3.4, 0.72);
@@ -528,15 +558,17 @@ function openSettingsDrawer(open: boolean): void {
   drawerTag.textContent = isRunPause ? 'PAUSED' : 'SETTINGS';
   pauseStats.textContent = isRunPause
     ? `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} KG`
-    : 'HIGHWAY PIG';
-  btnResume.textContent = 'RESUME';
-  btnResume.style.display = isRunPause ? 'inline-flex' : 'none';
-  pauseRunActions.style.display = isRunPause ? 'flex' : 'none';
+    : '';
+  pauseFooter.hidden = !isRunPause;
   pauseOverlay.classList.toggle('visible', open);
 }
 
 function handleStart(randomizeWeather = true): void {
   audio.unlock();
+  if (!assetsReady) {
+    pendingStart = true;
+    return;
+  }
   if (game.phase === 'title' || game.phase === 'gameover' || game.phase === 'paused') {
     if (randomizeWeather && game.phase === 'gameover') {
       applyWeather(pickRandomWeather(activeWeatherId), false);
@@ -584,13 +616,19 @@ function handleTogglePause(): void {
   }
 }
 
-function toggleCameraMode(): void {
-  firstPerson = !firstPerson;
-  pig.fpvRig.visible = firstPerson && game.phase === 'playing';
-  pig.root.visible = !(firstPerson && game.phase === 'playing');
+function setCameraMode(fpv: boolean): void {
+  firstPerson = fpv;
+  if (pig) {
+    pig.fpvRig.visible = firstPerson && game.phase === 'playing';
+    pig.root.visible = !(firstPerson && game.phase === 'playing');
+  }
   const isComic = activeStyle === 'comic';
   setWeatherBeamOpacity(firstPerson ? 0 : (isComic ? activeWeather.comic.beamOpacity : activeWeather.beamOpacity));
   syncToggleLabels();
+}
+
+function toggleCameraMode(): void {
+  setCameraMode(!firstPerson);
 }
 
 function cycleWeather(): void { applyWeather(nextWeather(activeWeatherId), true); }
@@ -619,8 +657,15 @@ btnPauseRestart.addEventListener('click', (e) => { e.stopPropagation(); handleSt
 btnPauseTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
 pArtReal.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('real', true, false); });
 pArtComic.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('comic', true, false); });
-pWx.addEventListener('click', (e) => { e.stopPropagation(); cycleWeather(); });
-pCam.addEventListener('click', (e) => { e.stopPropagation(); toggleCameraMode(); });
+for (const btn of wxButtons) {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const id = btn.dataset.weather as WeatherId | undefined;
+    if (id && id in WEATHER_PRESETS) applyWeather(id, false);
+  });
+}
+pCam3p.addEventListener('click', (e) => { e.stopPropagation(); setCameraMode(false); });
+pCam1p.addEventListener('click', (e) => { e.stopPropagation(); setCameraMode(true); });
 pSfx.addEventListener('click', (e) => { e.stopPropagation(); handleMute(); });
 
 renderer.domElement.addEventListener('pointerdown', () => {
@@ -649,6 +694,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyM') { handleMute(); return; }
   if (code === 'Escape' || code === 'KeyP') {
     if (game.phase === 'playing' || game.phase === 'paused') handleTogglePause();
+    else if (settingsOpen) openSettingsDrawer(false);
     else if (game.phase === 'gameover' && code === 'Escape') handleReturnTitle();
     return;
   }
@@ -938,8 +984,10 @@ function updateCamera(dt: number): void {
     camera.position.lerp(camPosTarget, Math.min(1, dt * 6));
     camLookCur.lerp(camLookTarget, Math.min(1, dt * 6));
     camera.lookAt(camLookCur);
-    pig.fpvRig.visible = false;
-    pig.root.visible = true;
+    if (pig) {
+      pig.fpvRig.visible = false;
+      pig.root.visible = true;
+    }
     return;
   }
 
@@ -961,8 +1009,10 @@ function updateCamera(dt: number): void {
   }
 
   if (firstPerson && game.phase === 'playing') {
-    pig.fpvRig.visible = true;
-    pig.root.visible = false;
+    if (pig) {
+      pig.fpvRig.visible = true;
+      pig.root.visible = false;
+    }
     camera.position.set(game.pigX + shakeX * 0.5, game.pigY + 0.92 - game.slideBlend * 0.42 + shakeY * 0.5, -0.35);
     camera.lookAt(game.pigX * 0.72, 0.78 - game.slideBlend * 0.22, -24);
     camera.fov += (computeAdaptiveFov(66 + game.physics.leanness * 14 + fovPunch) - camera.fov) * Math.min(1, dt * 8);
@@ -970,8 +1020,10 @@ function updateCamera(dt: number): void {
     return;
   }
 
-  pig.fpvRig.visible = false;
-  pig.root.visible = true;
+  if (pig) {
+    pig.fpvRig.visible = false;
+    pig.root.visible = true;
+  }
   camera.fov += (computeAdaptiveFov(60 + game.physics.leanness * 13 + fovPunch) - camera.fov) * Math.min(1, dt * 7);
   camera.updateProjectionMatrix();
 
@@ -1060,6 +1112,7 @@ function updateHUD(dt: number): void {
 }
 
 let lastTime = performance.now();
+const fallbackPigPos = new Vector3();
 
 function animate(now: number): void {
   requestAnimationFrame(animate);
@@ -1091,41 +1144,45 @@ function animate(now: number): void {
     setToonLightning(0);
   }
 
-  heroTruck.root.position.set(game.truckX, 0, game.truckZ);
-  heroTruck.root.visible = game.truckZ < 240 && game.truckZ > -30;
-  heroTruck.update(effDt, speedMag, game.simTime, game.tailgateAngle, game.truckBumpOffset);
+  if (heroTruck) {
+    heroTruck.root.position.set(game.truckX, 0, game.truckZ);
+    heroTruck.root.visible = game.truckZ < 240 && game.truckZ > -30;
+    heroTruck.update(effDt, speedMag, game.simTime, game.tailgateAngle, game.truckBumpOffset);
+  }
 
-  pig.root.position.set(game.pigX, game.pigY, game.pigZ);
-  if (game.phase === 'title') pig.root.rotation.y = Math.PI;
-  else if (game.phase === 'intro_drop') {
-    const turnT = Math.max(0, Math.min(1, (game.orbitAngle - 0.5) / 1.4));
-    pig.root.rotation.y = Math.PI * (1 - turnT);
-  } else pig.root.rotation.y = 0;
+  if (pig) {
+    pig.root.position.set(game.pigX, game.pigY, game.pigZ);
+    if (game.phase === 'title') pig.root.rotation.y = Math.PI;
+    else if (game.phase === 'intro_drop') {
+      const turnT = Math.max(0, Math.min(1, (game.orbitAngle - 0.5) / 1.4));
+      pig.root.rotation.y = Math.PI * (1 - turnT);
+    } else pig.root.rotation.y = 0;
 
-  const pigMode =
-    game.phase === 'title' ? 'truck_idle'
-    : game.phase === 'gameover' ? 'crashed'
-    : game.phase === 'intro_drop'
-      ? (game.introTime < INTRO_BUMP_TIME ? 'truck_idle'
-        : game.introTime < INTRO_DROP_END ? 'tumble'
-        : game.introTime < INTRO_SLIDE_END ? 'belly_slide'
-        : 'running')
-      : 'running';
+    const pigMode =
+      game.phase === 'title' ? 'truck_idle'
+      : game.phase === 'gameover' ? 'crashed'
+      : game.phase === 'intro_drop'
+        ? (game.introTime < INTRO_BUMP_TIME ? 'truck_idle'
+          : game.introTime < INTRO_DROP_END ? 'tumble'
+          : game.introTime < INTRO_SLIDE_END ? 'belly_slide'
+          : 'running')
+        : 'running';
 
-  pig.update(effDt, {
-    fatness: prof.fatness,
-    trotCadence: prof.trotCadence,
-    leanMaxRad: prof.leanMaxRad,
-    time: game.simTime,
-    speed: speedMag,
-    y: game.pigY,
-    latVel: game.latVel,
-    isSliding: game.isSliding,
-    slideBlend: game.slideBlend,
-    isAirborne: game.isAirborne,
-    mode: pigMode,
-    tumbleProgress: Math.max(0, Math.min(1, (game.introTime - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME))),
-  });
+    pig.update(effDt, {
+      fatness: prof.fatness,
+      trotCadence: prof.trotCadence,
+      leanMaxRad: prof.leanMaxRad,
+      time: game.simTime,
+      speed: speedMag,
+      y: game.pigY,
+      latVel: game.latVel,
+      isSliding: game.isSliding,
+      slideBlend: game.slideBlend,
+      isAirborne: game.isAirborne,
+      mode: pigMode,
+      tumbleProgress: Math.max(0, Math.min(1, (game.introTime - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME))),
+    });
+  }
 
   if (game.phase === 'playing' && !game.isAirborne) {
     sprayEmitTimer -= rawDt;
@@ -1149,7 +1206,7 @@ function animate(now: number): void {
 
   updateCamera(rawDt);
   sky.update(effDt, camera.position);
-  road.update(effDt, scrollSpeed, camera.position, pig.root.position);
+  road.update(effDt, scrollSpeed, camera.position, pig ? pig.root.position : fallbackPigPos);
   updateRoadLights();
 
   audio.setRumble(game.phase === 'gameover' ? 0.01 : game.phase === 'title' ? 0.045 : 0.06, 46 + speedMag * 1.15);
@@ -1162,7 +1219,16 @@ function animate(now: number): void {
   updateHUD(rawDt);
 }
 
+// Frame 1 renders IMMEDIATELY (wet motorway + sky + scrolling gantries) before GLBs arrive!
+updateCamera(0.016);
+sky.update(0.016, camera.position);
+road.update(0.016, game.worldScrollSpeed, camera.position, fallbackPigPos);
+renderer.render(scene, camera);
+setBootProgress(20);
 requestAnimationFrame(animate);
+
+// Lazy-import EffectComposer / UnrealBloomPass / OutputPass AFTER Frame 1 renders!
+window.setTimeout(initPostProcessingAsync, 0);
 
 // Deterministic verification hook
 (window as unknown as { __PIG_DEBUG__?: unknown }).__PIG_DEBUG__ = {
@@ -1176,6 +1242,9 @@ requestAnimationFrame(animate);
     orbitAngle: Number(game.orbitAngle.toFixed(2)),
     jumpTier: game.physics.jumpTier,
     quality: quality.tier,
+    assetsReady,
+    bootDismissed,
+    composerReady: Boolean(composer),
   }),
   setStyle: (style: ArtStyle) => {
     setArtStyle(style, false, false);
@@ -1239,11 +1308,71 @@ requestAnimationFrame(animate);
     game.triggerCrash();
   },
 };
+
+// Load ONLY pig.glb + semi.glb with real byte-level progress, then dissolve the loading curtain the exact moment they appear!
+const priority = await loadPriorityAssets((pct) => setBootProgress(pct));
+initPriorityVehicleAssets(priority);
+
+heroTruck = new LivestockTruck();
+heroTruck.root.rotation.y = Math.PI;
+scene.add(heroTruck.root);
+
+pig = new HeroPig(priority.pig);
+scene.add(pig.root);
+camera.add(pig.fpvRig);
+
+// Position immediately so the very next painted frame shows the full towering livestock semi + herd!
+heroTruck.root.position.set(game.truckX, 0, game.truckZ);
+heroTruck.update(0.016, game.currentSpeed, game.simTime, game.tailgateAngle, game.truckBumpOffset);
+pig.root.position.set(game.pigX, game.pigY, game.pigZ);
+pig.root.rotation.y = Math.PI;
+pig.update(0.016, {
+  fatness: game.physics.fatness,
+  trotCadence: game.physics.trotCadence,
+  leanMaxRad: game.physics.leanMaxRad,
+  time: game.simTime,
+  speed: game.currentSpeed,
+  y: game.pigY,
+  latVel: game.latVel,
+  isSliding: false,
+  slideBlend: 0,
+  isAirborne: false,
+  mode: 'truck_idle',
+  tumbleProgress: 0,
+});
+assetsReady = true;
+renderer.render(scene, camera);
+dismissBootLoader();
+
+if (pendingStart) {
+  pendingStart = false;
+  handleStart(false);
+}
+
+// Pre-warm semi/barrier pools once priority assets arrive so Wave 1 never freezes!
+for (const kind of ['semi', 'barrier'] as const) {
+  const tmp = acquireObstacle(kind, 0, -200, 1);
+  releaseObstacle(tmp);
+}
+
+// Stream sedan, suv, van + real PBR asphalt/concrete maps silently in the background!
+loadBackgroundAssets()
+  .then((bg) => {
+    initBackgroundVehicleAssets(bg);
+    road.setPbrMaps(bg.asphalt);
+    roadside.setConcretePbr(bg.concrete);
+    for (const kind of ['sedan', 'van'] as const) {
+      const tmp = acquireObstacle(kind, 0, -200, 1);
+      releaseObstacle(tmp);
+    }
+    renderer.compile(scene, camera);
+  })
+  .catch((err) => console.warn('Background vehicle/PBR stream skipped:', err));
 } // end boot()
 
 boot().catch((err) => {
   console.error('HIGHWAY PIG boot failed:', err);
+  dismissBootLoader();
   btnStart.textContent = 'TAP TO RETRY';
-  (btnStart as HTMLButtonElement).disabled = false;
   btnStart.addEventListener('click', () => window.location.reload(), { once: true });
 });

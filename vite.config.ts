@@ -9,7 +9,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/three')) return 'three';
+          if (id.includes('node_modules/three/build/')) return 'three';
+          if (id.includes('node_modules/three/examples/jsm/loaders/')) return 'three-loaders';
+          if (id.includes('node_modules/three/examples/jsm/libs/')) return 'three-loaders';
           return undefined;
         },
       },
