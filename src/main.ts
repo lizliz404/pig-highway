@@ -68,12 +68,12 @@ import {
 
 const app = document.getElementById('app')!;
 const titleOverlay = document.getElementById('title-overlay')!;
-const titleHint = document.getElementById('title-hint')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnRetry = document.getElementById('btn-retry')!;
 const btnShare = document.getElementById('btn-share')!;
 const btnGoTitle = document.getElementById('btn-go-title')!;
 const btnTopAction = document.getElementById('btn-top-action')!;
+const btnDrawerClose = document.getElementById('btn-drawer-close')!;
 const icoGear = document.getElementById('ico-gear')!;
 const icoPause = document.getElementById('ico-pause')!;
 const pauseOverlay = document.getElementById('pause-overlay')!;
@@ -107,13 +107,9 @@ const goSub = document.getElementById('go-sub')!;
 
 const isCoarseDefault = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 function syncInputHints(touchMode: boolean): void {
-  if (touchMode) {
-    titleHint.textContent = 'Drag 1:1 Steer · Flick ↑ Hop · Hold ↓ Slide';
-    goSub.textContent = 'Tap DROP AGAIN · Share your run';
-  } else {
-    titleHint.textContent = 'A/D Steer · Space/↑ Hop · S Slide · T Look · Esc Settings';
-    goSub.textContent = 'Space / Enter restart · T look · W weather';
-  }
+  goSub.textContent = touchMode
+    ? 'Tap DROP AGAIN to run'
+    : 'Space / Enter to restart';
 }
 syncInputHints(isCoarseDefault);
 
@@ -191,7 +187,7 @@ async function boot(): Promise<void> {
   scene.add(pig.root);
   camera.add(pig.fpvRig);
 
-  btnStart.textContent = 'DROP & RUN';
+  btnStart.textContent = 'PLAY';
   (btnStart as HTMLButtonElement).disabled = false;
 
   // Pre-warm semi/barrier pools once priority assets arrive so Wave 1 never freezes!
@@ -533,7 +529,8 @@ function openSettingsDrawer(open: boolean): void {
   pauseStats.textContent = isRunPause
     ? `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} KG`
     : 'HIGHWAY PIG';
-  btnResume.textContent = isRunPause ? 'RESUME' : 'DONE';
+  btnResume.textContent = 'RESUME';
+  btnResume.style.display = isRunPause ? 'inline-flex' : 'none';
   pauseRunActions.style.display = isRunPause ? 'flex' : 'none';
   pauseOverlay.classList.toggle('visible', open);
 }
@@ -613,6 +610,10 @@ btnRetry.addEventListener('click', (e) => { e.stopPropagation(); handleStart(tru
 btnShare.addEventListener('click', (e) => { e.stopPropagation(); handleShare(); });
 btnGoTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
 btnTopAction.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
+btnDrawerClose.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
+pauseOverlay.addEventListener('click', (e) => {
+  if (e.target === pauseOverlay && settingsOpen) handleTogglePause();
+});
 btnResume.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
 btnPauseRestart.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
 btnPauseTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
@@ -686,7 +687,7 @@ window.addEventListener('keyup', (e) => {
   if (['KeyS', 'ArrowDown', 'ShiftLeft', 'ShiftRight'].includes(e.code)) game.setSlideHeld(false);
 });
 
-// 1:1 CONTINUOUS MOBILE THUMB GLIDE (wrongwaychicken touch.js style!)
+// 1:1 CONTINUOUS MOBILE THUMB GLIDE (passive: false prevents iOS/Android browser swipe hijack!)
 let touchStartX = 0;
 let touchStartY = 0;
 let touchStartPigX = 0;
@@ -694,47 +695,75 @@ let touchStartTime = 0;
 let touchActive = false;
 let touchMoved = false;
 let touchSliding = false;
+let touchId: number | null = null;
+
+function isUiTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  if (el.closest('button, a, input, select')) return true;
+  if (settingsOpen && el.closest('#pause-overlay')) return true;
+  if (game.phase === 'gameover' && el.closest('#gameover')) return true;
+  return false;
+}
 
 window.addEventListener('touchstart', (e) => {
-  const target = e.target as HTMLElement | null;
-  if (target?.closest('button, #gameover, #pause-overlay, #title-overlay')) return;
+  if (isUiTarget(e.target)) return;
+  if (game.phase === 'title') {
+    handleStart(false);
+    return;
+  }
   if (e.touches.length >= 2 && game.phase === 'playing') {
+    e.preventDefault();
     game.setSlideHeld(true);
     touchSliding = true;
     return;
   }
   if (e.touches.length === 0) return;
+  e.preventDefault();
   syncInputHints(true);
+  const t0 = e.touches[0];
+  touchId = t0.identifier;
   touchActive = true;
   touchMoved = false;
   touchSliding = false;
-  touchStartX = e.touches[0].clientX;
-  touchStartY = e.touches[0].clientY;
+  touchStartX = t0.clientX;
+  touchStartY = t0.clientY;
   touchStartPigX = game.pigX;
   touchStartTime = performance.now();
-}, { passive: true });
+}, { passive: false });
 
 window.addEventListener('touchmove', (e) => {
-  if (!touchActive || e.touches.length === 0 || game.phase !== 'playing') return;
-  const dx = e.touches[0].clientX - touchStartX;
-  const dy = e.touches[0].clientY - touchStartY;
+  if (!touchActive || e.touches.length === 0) return;
+  if (game.phase !== 'playing' && game.phase !== 'intro_drop') return;
+  e.preventDefault();
+  let t0 = e.touches[0];
+  for (let i = 0; i < e.touches.length; i++) {
+    if (e.touches[i].identifier === touchId) { t0 = e.touches[i]; break; }
+  }
+  if (game.phase !== 'playing') {
+    // Re-anchor smoothly if player placed finger during intro_drop
+    touchStartX = t0.clientX;
+    touchStartY = t0.clientY;
+    touchStartPigX = game.pigX;
+    return;
+  }
+  const dx = t0.clientX - touchStartX;
+  const dy = t0.clientY - touchStartY;
   if (Math.hypot(dx, dy) > 8) touchMoved = true;
 
-  // 1:1 continuous lateral mapping across full motorway width!
-  const roadScale = (ROAD_HALF_PLAYABLE_X * 2) / Math.min(window.innerWidth, 460);
+  const roadScale = (ROAD_HALF_PLAYABLE_X * 2) / Math.min(window.innerWidth, 420);
   game.setTouchTargetX(touchStartPigX + dx * roadScale);
 
-  // Pull down & hold = belly-slide!
-  if (dy > 32 && Math.abs(dy) > Math.abs(dx) * 0.72) {
+  if (dy > 30 && Math.abs(dy) > Math.abs(dx) * 0.72) {
     if (!touchSliding) {
       touchSliding = true;
       game.setSlideHeld(true);
     }
-  } else if (touchSliding && dy < 16) {
+  } else if (touchSliding && dy < 14) {
     touchSliding = false;
     game.setSlideHeld(false);
   }
-}, { passive: true });
+}, { passive: false });
 
 window.addEventListener('touchend', (e) => {
   if (e.touches.length > 0) return;
@@ -746,11 +775,12 @@ window.addEventListener('touchend', (e) => {
   const dy = ch ? ch.clientY - touchStartY : 0;
   const dtMs = performance.now() - touchStartTime;
   touchActive = false;
+  touchId = null;
   game.setTouchTargetX(null);
   if (touchSliding) { touchSliding = false; game.setSlideHeld(false); }
   if (game.phase === 'playing') {
-    if (dy < -28 && dtMs < 360) game.jump(); // flick up -> jump!
-    else if (!touchMoved && dtMs < 240) game.jump(); // quick tap -> jump!
+    if (dy < -28 && dtMs < 360) game.jump();
+    else if (!touchMoved && dtMs < 240) game.jump();
   }
 }, { passive: true });
 
@@ -898,11 +928,11 @@ function updateCamera(dt: number): void {
   const isPortrait = camera.aspect < 0.85;
 
   if (game.phase === 'title') {
-    // Frame the towering livestock semi-trailer + 6 jostling pigs + open wet motorway + scrolling overhead gantries!
-    const pullZ = isPortrait ? -13.5 : -6.8;
-    const pullX = isPortrait ? -0.4 : 2.15;
-    camPosTarget.set(pullX + Math.sin(t * 0.45) * 0.16, (isPortrait ? 3.8 : 3.15) + Math.sin(t * 0.72) * 0.05, pullZ);
-    camLookTarget.set(isPortrait ? -1.4 : -1.15, isPortrait ? 2.45 : 2.25, 11.5);
+    // Frame the towering livestock semi-trailer + herd of pigs up close so the tailgate drop is unmistakable!
+    const pullZ = isPortrait ? -8.2 : -3.4;
+    const pullX = isPortrait ? -0.9 : 1.15;
+    camPosTarget.set(pullX + Math.sin(t * 0.45) * 0.14, (isPortrait ? 3.2 : 2.75) + Math.sin(t * 0.72) * 0.04, pullZ);
+    camLookTarget.set(isPortrait ? -1.8 : -1.55, isPortrait ? 2.15 : 2.05, 8.8);
     camera.fov += (computeAdaptiveFov(56) - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
     camera.position.lerp(camPosTarget, Math.min(1, dt * 6));
@@ -1213,5 +1243,7 @@ requestAnimationFrame(animate);
 
 boot().catch((err) => {
   console.error('HIGHWAY PIG boot failed:', err);
-  btnStart.textContent = 'LOAD ERROR';
+  btnStart.textContent = 'TAP TO RETRY';
+  (btnStart as HTMLButtonElement).disabled = false;
+  btnStart.addEventListener('click', () => window.location.reload(), { once: true });
 });

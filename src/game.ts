@@ -389,9 +389,10 @@ export class PigGameState {
         if (t < INTRO_DROP_END) {
           const p = (t - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME);
           this.pigZ = 4.75 * (1 - p);
-          this.pigY = 1.48 * (1 - p) + Math.sin(p * Math.PI) * 0.85;
+          // High unmistakable comedic arc tumbling out of the towering semi tailgate!
+          this.pigY = 1.48 * (1 - p) + Math.sin(p * Math.PI) * 1.95;
           this.pigX = -2.25;
-          this.orbitAngle = p * 0.42;
+          this.orbitAngle = p * 0.52;
           this.worldScrollSpeed = -19.5 * (1 - p * 0.65);
         } else if (t < INTRO_SLIDE_END) {
           if (!this.introSplashFired) {

@@ -75,24 +75,39 @@ export function createFallbackPbrMaps(baseHex = '#3a3d42'): RoadPbrMaps {
 }
 
 let sharedLoader: GLTFLoader | null = null;
-function getGltfLoader(): GLTFLoader {
+async function getGltfLoader(): Promise<GLTFLoader> {
+  await MeshoptDecoder.ready;
   if (!sharedLoader) {
     sharedLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   }
   return sharedLoader;
 }
 
+async function loadGltfWithRetry(url: string, retries = 2): Promise<GLTF> {
+  const loader = await getGltfLoader();
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await loader.loadAsync(url);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 export async function loadPriorityAssets(): Promise<PriorityAssets> {
-  const gltfLoader = getGltfLoader();
   const [pig, semi] = await Promise.all([
-    gltfLoader.loadAsync('./assets/models/pig.glb'),
-    gltfLoader.loadAsync('./assets/models/semi.glb'),
+    loadGltfWithRetry('./assets/models/pig.glb'),
+    loadGltfWithRetry('./assets/models/semi.glb'),
   ]);
   return { pig, semi };
 }
 
 export async function loadBackgroundAssets(): Promise<BackgroundAssets> {
-  const gltfLoader = getGltfLoader();
   const texLoader = new TextureLoader();
   const loadTex = (url: string, srgb: boolean, rx = 1, ry = 1) =>
     texLoader.loadAsync(url).then((t) => configureMap(t, srgb, rx, ry));
@@ -108,9 +123,9 @@ export async function loadBackgroundAssets(): Promise<BackgroundAssets> {
     concreteNor,
     concreteRough,
   ] = await Promise.all([
-    gltfLoader.loadAsync('./assets/models/sedan.glb'),
-    gltfLoader.loadAsync('./assets/models/suv.glb'),
-    gltfLoader.loadAsync('./assets/models/van.glb'),
+    loadGltfWithRetry('./assets/models/sedan.glb'),
+    loadGltfWithRetry('./assets/models/suv.glb'),
+    loadGltfWithRetry('./assets/models/van.glb'),
     loadTex('./assets/pbr/asphalt_diff.webp', true, 1, 1),
     loadTex('./assets/pbr/asphalt_nor.webp', false, 1, 1),
     loadTex('./assets/pbr/asphalt_rough.webp', false, 1, 1),
