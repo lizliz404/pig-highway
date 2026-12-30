@@ -39,7 +39,7 @@ import {
   createSlideBannerTexture,
   createWoodSlatTexture,
 } from '../view/textures';
-import { registerStyleSubtree } from './style';
+import { registerStyleMesh, registerStyleSubtree } from './style';
 
 export type ObstacleKind = 'sedan' | 'van' | 'semi' | 'cones' | 'barrier' | 'livestock';
 
@@ -313,12 +313,13 @@ export class LivestockTruck {
     const floorY = 1.18;
     const roofY = 3.72;
 
-    const addBar = (mat: MeshStandardMaterial, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const addBar = (mat: MeshStandardMaterial, x: number, y: number, z: number, sx: number, sy: number, sz: number, tag?: string) => {
       const m = new Mesh(SHARED.unitBox, mat);
       m.position.set(x, y, z);
       m.scale.set(sx, sy, sz);
       m.castShadow = true;
       m.receiveShadow = true;
+      if (tag) m.name = tag;
       this.bodyGroup.add(m);
     };
 
@@ -387,9 +388,9 @@ export class LivestockTruck {
       this.bodyGroup.add(banner);
     }
 
-    // Solid roof + front bulkhead behind tractor cab
+    // Solid roof + dark interior front bulkhead so the bright pink hero pig & herd pop!
     addBar(SHARED.alumMetal, 0, roofY + 0.06, tCenterZ, halfW * 2 + 0.12, 0.12, tLen + 0.08);
-    addBar(SHARED.alumMetal, 0, (floorY + roofY) * 0.5, tZ0, halfW * 2, roofY - floorY, 0.12);
+    addBar(SHARED.darkMetal, 0, (floorY + roofY) * 0.5, tZ0, halfW * 2, roofY - floorY, 0.12, 'trailerBulkhead');
 
     // 3. Lower slatted wooden rear tailgate (swings downward with sparks on bump!)
     this.tailgatePivot.position.set(0, floorY, tZ1);
@@ -453,7 +454,42 @@ export class LivestockTruck {
 
     this.latchSparkAnchor.position.set(1.18, floorY + 1.18, tZ1 + 0.06);
     this.bodyGroup.add(this.latchSparkAnchor);
+    // Blinking amber hazard beacon right beside the loose rear latch draws the eye immediately!
+    const latchBeacon = new Mesh(SHARED.unitBox, SHARED.amberMat);
+    latchBeacon.position.set(1.18, floorY + 1.18, tZ1 + 0.12);
+    latchBeacon.scale.set(0.16, 0.16, 0.10);
+    this.bodyGroup.add(latchBeacon);
+    const latchGlow = new Sprite(new SpriteMaterial({
+      map: SHARED.beamMat.map,
+      color: 0xffaa20,
+      transparent: true,
+      opacity: 0.85,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    }));
+    latchGlow.position.set(1.18, floorY + 1.18, tZ1 + 0.22);
+    latchGlow.scale.set(0.75, 0.75, 1);
+    latchGlow.name = 'latchGlow';
+    this.bodyGroup.add(latchGlow);
 
+    // Give wood slats & interior bulkhead richer comic hues so the rosy pink hero pig pops!
+    this.bodyGroup.traverse((obj) => {
+      if ((obj as Mesh).isMesh && (obj as Mesh).material === SHARED.woodMat) {
+        registerStyleMesh(obj as Mesh, {
+          outline: true,
+          outlineThickness: 0.022,
+          outlineMaxThickness: 0.068,
+          comicColorHex: 0x8f4e2a,
+          halftoneBoost: 0.65,
+        });
+      } else if ((obj as Mesh).isMesh && obj.name === 'trailerBulkhead') {
+        registerStyleMesh(obj as Mesh, {
+          outline: false,
+          comicColorHex: 0x1d182b,
+          halftoneBoost: 0.9,
+        });
+      }
+    });
     registerStyleSubtree(this.bodyGroup, {
       outline: true,
       outlineThickness: 0.028,
@@ -466,6 +502,12 @@ export class LivestockTruck {
     this.bodyGroup.position.y = bumpOffset + Math.sin(time * 7.8) * 0.02;
     this.bodyGroup.rotation.z = Math.sin(time * 5.2) * 0.007;
     this.tailgatePivot.rotation.x = tailgateAngle;
+    const lg = this.bodyGroup.getObjectByName('latchGlow') as Sprite | undefined;
+    if (lg) {
+      const pulse = tailgateAngle < 0.05 ? (0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(time * 9.5), 3)) : 0;
+      (lg.material as SpriteMaterial).opacity = pulse * 0.9;
+      lg.scale.setScalar(0.52 + pulse * 0.42);
+    }
     const rot = (wheelSpeed / 0.48) * dt;
     for (const w of this.wheels) w.rotation.x -= rot;
 

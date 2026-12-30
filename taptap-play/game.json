@@ -1,0 +1,22 @@
+{
+  "title": "掉猪高速路",
+  "slug": "highway-pig",
+  "desc": "140公斤大猪摔下运猪车逆向狂奔，躲避来车、钻过卡车底盘，越跑越轻变身52公斤闪电猪！",
+  "category": "arcade",
+  "tags": ["Runner", "3D", "Action"],
+  "howto": [
+    "左右滑动或按 A/D 自由变道",
+    "上滑或空格跳跃越过路障",
+    "下滑钻过半挂卡车底盘"
+  ],
+  "hint": "滑动变道，上跳下钻",
+  "inputs": ["swipe", "tap", "keyboard"],
+  "platforms": ["mobile", "desktop"],
+  "orientation": "any",
+  "cover": "cover.webp",
+  "poster": "#1a2433",
+  "mark": "🐷",
+  "ai": true,
+  "takeover": "continue",
+  "devModel": "Gemini 4 Neon"
+}

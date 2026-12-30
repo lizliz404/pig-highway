@@ -155,14 +155,17 @@ export class HeroPig {
     this.fpvRig.visible = false;
 
     // Register sculpted GLB pig + headband + 1P snout for live REAL ↔ COMIC switching!
+    // Give the hero pig a rich, warm rosy-pink comic hue so it pops unmistakably off the steel trailer!
     registerStyleSubtree(model, {
       outline: true,
-      outlineThickness: 0.022,
-      outlineMaxThickness: 0.065,
+      outlineThickness: 0.025,
+      outlineMaxThickness: 0.072,
       rimBoost: 1.35,
-      specIntensity: 0.16,
-      specSize: 0.90,
-      halftoneBoost: 0.72,
+      specIntensity: 0.20,
+      specSize: 0.88,
+      halftoneBoost: 0.45,
+      comicColorHex: 0xff85a8,
+      shadowOffset: 0.08,
     });
     registerStyleSubtree(this.headbandGroup, { outline: true, outlineThickness: 0.012, outlineMaxThickness: 0.032 });
     registerStyleSubtree(this.fpvRig, { outline: true, outlineThickness: 0.016, outlineMaxThickness: 0.04 });
@@ -207,9 +210,13 @@ export class HeroPig {
     this.bodyPivot.scale.set(sx, sy, sz);
 
     if (state.mode === 'truck_idle') {
-      const bump = Math.abs(Math.sin(state.time * 9.5)) * 0.05 + Math.sin(state.time * 3.1) * 0.02;
-      this.bodyPivot.position.y += bump - 0.34;
-      this.bodyPivot.rotation.y = 0.28 + Math.sin(state.time * 1.4) * 0.16;
+      // Lively comedic peeking straight back over the slatted tailgate at the player!
+      const jostle = Math.abs(Math.sin(state.time * 9.8)) * 0.055;
+      const eagerHop = Math.pow(Math.max(0, Math.sin(state.time * 2.2)), 4) * 0.14;
+      this.bodyPivot.position.y += jostle + eagerHop;
+      this.bodyPivot.rotation.x = -0.14 + Math.sin(state.time * 4.4) * 0.04;
+      this.bodyPivot.rotation.y = Math.sin(state.time * 1.45) * 0.22;
+      this.bodyPivot.rotation.z = Math.sin(state.time * 3.1) * 0.07;
       return;
     }
 

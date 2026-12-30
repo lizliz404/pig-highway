@@ -1,0 +1,18 @@
+{
+  "_meta": {
+    "title": "Highway Pig",
+    "desc": "Tumble off a livestock truck at 140 kg and sprint into oncoming highway traffic, shedding weight to 52 kg!",
+    "hint": "Slide to steer, jump & duck",
+    "tags": ["Runner", "3D", "Action"],
+    "howto": [
+      "Drag left/right or press A/D to weave freely across lanes",
+      "Swipe up or press Space to jump over barriers",
+      "Swipe down or hold S to belly-slide under semis"
+    ]
+  },
+  "ui": {
+    "distance": "Distance",
+    "weight": "Weight",
+    "retry": "Drop Again"
+  }
+}

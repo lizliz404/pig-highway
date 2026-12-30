@@ -138,7 +138,7 @@
         position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap;
       }
 
-      /* ====== TITLE WORDMARK (sky-anchored, zero obstruction of the semi + herd!) ====== */
+      /* ====== TITLE WORDMARK (sky-anchored, kinetic comic-arcade cold open!) ====== */
       #title-overlay {
         position: fixed;
         inset: 0;
@@ -147,52 +147,53 @@
         flex-direction: column;
         align-items: center;
         justify-content: space-between;
-        padding: max(30px, calc(env(safe-area-inset-top) + 22px)) 18px max(34px, calc(env(safe-area-inset-bottom) + 26px));
-        transition: opacity 0.28s ease, transform 0.28s ease;
+        padding: max(24px, calc(env(safe-area-inset-top) + 18px)) 18px max(34px, calc(env(safe-area-inset-bottom) + 26px));
+        transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
         z-index: 12;
       }
-      #title-overlay.hidden { opacity: 0; transform: translateY(10px); pointer-events: none; }
+      #title-overlay.hidden { opacity: 0; transform: scale(1.04) translateY(-10px); pointer-events: none; }
       #title-overlay.hidden .plate-btn { pointer-events: none; }
 
       @media (max-width: 520px) {
         #title-overlay {
-          padding-top: max(66px, calc(env(safe-area-inset-top) + 58px));
-        }
-        .title-eyebrow {
-          font-size: 10px;
-          letter-spacing: 0.14em;
+          padding-top: max(54px, calc(env(safe-area-inset-top) + 46px));
+          padding-bottom: max(42px, calc(env(safe-area-inset-bottom) + 32px));
         }
       }
 
       .title-brand {
         text-align: center;
         pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        animation: titleSlamIn 0.55s cubic-bezier(0.18, 1.35, 0.32, 1) both;
       }
-      .title-eyebrow {
-        font-family: var(--font-mono);
-        font-size: clamp(11px, 1.5vw, 13px);
-        font-weight: 700;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        color: var(--sign-yellow);
-        text-shadow: var(--edge-sm);
-        margin-bottom: 2px;
+      @keyframes titleSlamIn {
+        0% { opacity: 0; transform: translateY(-22px) scale(0.92); }
+        100% { opacity: 1; transform: translateY(0) scale(1); }
       }
       .title-wordmark {
         font-family: var(--font-display);
         font-weight: 900;
-        font-size: clamp(56px, 10.5vw, 108px);
-        line-height: 0.86;
+        font-size: clamp(58px, 10.8vw, 114px);
+        line-height: 0.85;
         letter-spacing: -0.015em;
         text-transform: uppercase;
         color: var(--ink);
         text-shadow: var(--edge-shadow);
+        animation: titleFloat 2.8s ease-in-out infinite 0.55s;
+      }
+      @keyframes titleFloat {
+        0%, 100% { transform: translateY(0) rotate(-0.6deg); }
+        50% { transform: translateY(-4px) rotate(0.6deg); }
       }
       body[data-style="comic"] .title-wordmark {
         font-style: italic;
         text-shadow:
-          -4px 2px 0 rgba(31, 240, 255, 0.72),
-           4px -2px 0 rgba(255, 42, 166, 0.72),
+          -4px 2px 0 rgba(31, 240, 255, 0.82),
+           4px -2px 0 rgba(255, 42, 166, 0.82),
           -2px -2px 0 #110c1c, 2px -2px 0 #110c1c,
           -2px  2px 0 #110c1c, 2px  2px 0 #110c1c,
            6px  6px 0 #110c1c;
@@ -203,6 +204,63 @@
         flex-direction: column;
         align-items: center;
         gap: 9px;
+      }
+
+      #btn-start {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-width: 196px;
+        padding: 13px 44px;
+        font-size: clamp(25px, 3.2vw, 31px);
+        letter-spacing: 0.1em;
+        position: relative;
+        overflow: hidden;
+        animation: ctaPulse 1.8s ease-in-out infinite;
+      }
+      #btn-start svg {
+        width: 0.82em;
+        height: 0.82em;
+        flex-shrink: 0;
+        transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #btn-start:hover svg { transform: translateX(3px); }
+      #btn-start::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(108deg, transparent 30%, rgba(255, 255, 255, 0.42) 50%, transparent 70%);
+        transform: translateX(-120%);
+        animation: ctaShimmer 3.2s ease-in-out infinite;
+        pointer-events: none;
+      }
+      @keyframes ctaPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.045); }
+      }
+      @keyframes ctaShimmer {
+        0%, 62% { transform: translateX(-120%); }
+        100% { transform: translateX(120%); }
+      }
+      body[data-style="comic"] #btn-start {
+        animation: ctaPulseComic 1.8s ease-in-out infinite;
+      }
+      @keyframes ctaPulseComic {
+        0%, 100% { transform: skewX(-7deg) scale(1); }
+        50% { transform: skewX(-7deg) scale(1.055); }
+      }
+      body[data-style="comic"] #btn-start:hover {
+        animation: none;
+        transform: skewX(-7deg) translate(-2px, -3px) scale(1.06);
+      }
+      body[data-style="comic"] #btn-start:active {
+        animation: none;
+        transform: skewX(-7deg) translate(2px, 2px) scale(0.98);
+        box-shadow: 2px 2px 0 #110c1c;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .title-brand, .title-wordmark, #btn-start, #btn-start::after { animation: none !important; }
       }
 
       .key-hint {
@@ -420,15 +478,15 @@
         align-items: center;
         justify-content: center;
         background:
-          radial-gradient(ellipse 68% 36% at 50% 56%, rgba(234, 152, 68, 0.16), transparent 72%),
+          radial-gradient(ellipse 68% 36% at 50% 56%, rgba(234, 152, 68, 0.18), transparent 72%),
           radial-gradient(ellipse 90% 55% at 50% 100%, rgba(16, 22, 34, 0.92), transparent 68%),
           linear-gradient(180deg, #070a10 0%, #0d121c 50%, #080b10 100%);
         color: #f4f3eb;
         opacity: 1;
         transform: scale(1);
         transition:
-          opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-          transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+          opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
         will-change: opacity, transform;
         pointer-events: auto;
       }
@@ -471,10 +529,17 @@
       .boot-dash {
         stroke-dasharray: 18 16;
         stroke-dashoffset: 0;
-        animation: bootDashScroll 0.72s linear infinite;
+        animation: bootDashScroll 0.48s linear infinite;
       }
       @keyframes bootDashScroll {
         to { stroke-dashoffset: -34; }
+      }
+      .boot-beam {
+        animation: bootBeamPulse 0.95s ease-in-out infinite alternate;
+      }
+      @keyframes bootBeamPulse {
+        from { opacity: 0.45; }
+        to { opacity: 0.95; }
       }
       .boot-wordmark {
         font-family: var(--font-display);
@@ -1130,18 +1195,20 @@
       }
     </style>
   </head>
-  <body class="state-title" data-style="real">
-    <script>try{if(localStorage.getItem('pig-highway-style')==='comic')document.body.dataset.style='comic'}catch(e){}</script>
+  <body class="state-title" data-style="comic">
+    <script>try{if(localStorage.getItem('pig-highway-style')==='real')document.body.dataset.style='real'}catch(e){}</script>
     <!-- Pure inline t=0ms bespoke motorway loading curtain (0 KB external assets) -->
     <div id="boot-loader" role="status" aria-live="polite" aria-label="Loading Highway Pig">
       <div class="boot-inner">
         <div class="boot-road-wrap" aria-hidden="true">
           <svg class="boot-road-svg" viewBox="0 0 280 92" fill="none">
-            <line x1="126" y1="0" x2="18" y2="92" stroke="rgba(244,243,235,0.22)" stroke-width="1.5" />
-            <line x1="154" y1="0" x2="262" y2="92" stroke="rgba(244,243,235,0.22)" stroke-width="1.5" />
-            <line x1="135" y1="0" x2="90" y2="92" stroke="rgba(244,243,235,0.08)" stroke-width="1" />
-            <line x1="145" y1="0" x2="190" y2="92" stroke="rgba(244,243,235,0.08)" stroke-width="1" />
-            <line class="boot-dash" x1="140" y1="0" x2="140" y2="92" stroke="#eab127" stroke-width="2.4" stroke-linecap="round" />
+            <ellipse class="boot-beam" cx="122" cy="14" rx="20" ry="7" fill="rgba(255,228,120,0.42)" />
+            <ellipse class="boot-beam" cx="158" cy="14" rx="20" ry="7" fill="rgba(255,42,166,0.34)" />
+            <line x1="126" y1="0" x2="18" y2="92" stroke="rgba(244,243,235,0.26)" stroke-width="1.6" />
+            <line x1="154" y1="0" x2="262" y2="92" stroke="rgba(244,243,235,0.26)" stroke-width="1.6" />
+            <line x1="135" y1="0" x2="90" y2="92" stroke="rgba(244,243,235,0.10)" stroke-width="1" />
+            <line x1="145" y1="0" x2="190" y2="92" stroke="rgba(244,243,235,0.10)" stroke-width="1" />
+            <line class="boot-dash" x1="140" y1="0" x2="140" y2="92" stroke="#ffe438" stroke-width="2.8" stroke-linecap="round" />
           </svg>
         </div>
         <div class="boot-wordmark">HIGHWAY PIG</div>
@@ -1149,7 +1216,7 @@
           <div class="boot-fill" id="boot-progress-fill"></div>
         </div>
         <div class="boot-meta">
-          <span>140 KG → 52 KG</span>
+          <span>LOADING</span>
           <span id="boot-progress-pct">20%</span>
         </div>
       </div>
@@ -1185,13 +1252,18 @@
     <div id="callout">CLOSE +5</div>
     <div id="flash"></div>
 
-    <!-- Clean Title wordmark + single focal CTA (zero textbook jargon or manual clutter) -->
+    <!-- Kinetic Title wordmark + single tempting CTA (zero manual-wall clutter) -->
     <div id="title-overlay">
       <div class="title-brand">
         <div class="title-wordmark">HIGHWAY PIG</div>
       </div>
       <div class="title-cta-stack">
-        <button class="plate-btn" id="btn-start" type="button">PLAY</button>
+        <button class="plate-btn" id="btn-start" type="button">
+          <span>PLAY</span>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M7 4.5v15l12.5-7.5L7 4.5z" />
+          </svg>
+        </button>
       </div>
     </div>
 

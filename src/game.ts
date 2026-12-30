@@ -139,7 +139,31 @@ export class PigGameState {
   private spawnSeed = 17;
 
   best: PersistentBest = loadBest();
+  private customStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } | null = null;
+  private saveEnabled = true;
   events: GameEvents = {};
+
+  setStorage(storage: { getItem(key: string): string | null; setItem(key: string, value: string): void }): void {
+    this.customStorage = storage;
+    try {
+      const raw = storage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<PersistentBest>;
+      this.best = {
+        bestMeters: Number.isFinite(parsed.bestMeters) ? Math.max(0, parsed.bestMeters!) : 0,
+        lightestKg: Number.isFinite(parsed.lightestKg)
+          ? Math.max(MIN_WEIGHT_KG, Math.min(START_WEIGHT_KG, parsed.lightestKg!))
+          : START_WEIGHT_KG,
+        bestClose: Number.isFinite(parsed.bestClose) ? Math.max(0, parsed.bestClose!) : 0,
+      };
+    } catch {
+      // ignore corrupted save
+    }
+  }
+
+  setSaveEnabled(enabled: boolean): void {
+    this.saveEnabled = enabled;
+  }
 
   get physics(): WeightPhysicsProfile {
     return evaluateWeightPhysics(this.weightKg, this.meters);
@@ -168,7 +192,7 @@ export class PigGameState {
     this.orbitAngle = 0;
     this.pigX = this.truckX;
     this.pigY = 1.48;
-    this.pigZ = this.truckZ - 4.45;
+    this.pigZ = this.truckZ - 4.08;
     this.currentSpeed = 19.5;
     this.worldScrollSpeed = -19.5;
     this.isInPuddle = false;
@@ -204,7 +228,7 @@ export class PigGameState {
     this.closeCount = 0;
     this.pigX = -2.25;
     this.pigY = 1.48;
-    this.pigZ = 4.75;
+    this.pigZ = 5.12;
     this.latVel = 0;
     this.vertVel = 0;
     this.steerInput = 0;
@@ -287,11 +311,17 @@ export class PigGameState {
     this.steerInput = 0;
     this.touchTargetX = null;
 
-    const m = Math.round(this.meters);
-    if (m > this.best.bestMeters) this.best.bestMeters = m;
-    if (this.weightKg < this.best.lightestKg) this.best.lightestKg = Math.round(this.weightKg);
-    if (this.closeCount > this.best.bestClose) this.best.bestClose = this.closeCount;
-    saveBest(this.best);
+    if (this.saveEnabled) {
+      const m = Math.round(this.meters);
+      if (m > this.best.bestMeters) this.best.bestMeters = m;
+      if (this.weightKg < this.best.lightestKg) this.best.lightestKg = Math.round(this.weightKg);
+      if (this.closeCount > this.best.bestClose) this.best.bestClose = this.closeCount;
+      if (this.customStorage) {
+        try { this.customStorage.setItem(STORAGE_KEY, JSON.stringify(this.best)); } catch { /* ignore */ }
+      } else {
+        saveBest(this.best);
+      }
+    }
 
     this.events.onCrash?.();
   }
@@ -350,7 +380,7 @@ export class PigGameState {
       this.orbitAngle = 0;
       this.pigX = this.truckX;
       this.pigY = 1.48;
-      this.pigZ = this.truckZ - 4.45;
+      this.pigZ = this.truckZ - 4.08;
       this.idleOinkTimer -= dt;
       if (this.idleOinkTimer <= 0) {
         this.idleOinkTimer = 3.2 + Math.random() * 2.6;
@@ -369,7 +399,7 @@ export class PigGameState {
         const bp = t / INTRO_BUMP_TIME;
         this.truckBumpOffset = Math.sin(bp * Math.PI * 2.2) * 0.22 * (1 - bp * 0.3);
         this.pigY = 1.48 + this.truckBumpOffset * 1.3;
-        this.pigZ = this.truckZ - 4.45;
+        this.pigZ = this.truckZ - 4.08;
         this.tailgateAngle = 0;
         this.orbitAngle = 0;
         this.worldScrollSpeed = -19.5;
@@ -388,7 +418,7 @@ export class PigGameState {
 
         if (t < INTRO_DROP_END) {
           const p = (t - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME);
-          this.pigZ = 4.75 * (1 - p);
+          this.pigZ = 5.12 * (1 - p);
           // High unmistakable comedic arc tumbling out of the towering semi tailgate!
           this.pigY = 1.48 * (1 - p) + Math.sin(p * Math.PI) * 1.95;
           this.pigX = -2.25;

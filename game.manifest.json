@@ -1,0 +1,49 @@
+{
+  "$schema": "../_system/studio/game.manifest.schema.json",
+  "id": "pig-highway",
+  "title": {
+    "en": "HIGHWAY PIG",
+    "zh-CN": "掉猪高速路"
+  },
+  "entry": "./src/main.ts",
+  "orientation": "any",
+  "theme": {
+    "bg": "#0b1018",
+    "accent": "#ffe438",
+    "text": "#f4f3eb"
+  },
+  "targets": {
+    "web": {
+      "enabled": true,
+      "outDir": "dist"
+    },
+    "taptap": {
+      "enabled": true,
+      "dir": "taptap-play",
+      "buildScript": "build:taptap",
+      "verifyScript": "verify:taptap",
+      "packScript": "pack:taptap",
+      "injectFeedAnchor": true,
+      "i18nScript": "./xd-i18n.js",
+      "disableExternalShare": true,
+      "stripJunk": ["card-pig-highway.webp"]
+    },
+    "toy": {
+      "enabled": true,
+      "dir": "bilibili-toy",
+      "buildScript": "build:toy",
+      "verifyScript": "verify:toy",
+      "packScript": "pack:toy",
+      "disableExternalShare": true,
+      "stripJunk": ["card-pig-highway.webp"]
+    }
+  },
+  "hub": {
+    "enabled": true,
+    "slug": "pig-highway"
+  },
+  "sandbox": {
+    "stripJunk": ["card-pig-highway.webp"],
+    "disableExternalShare": true
+  }
+}

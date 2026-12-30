@@ -62,6 +62,9 @@ import {
   pickRandomWeather,
   type WeatherId,
 } from './world/weather';
+import { getPigFeedHost } from './hostBridge';
+
+declare const __DISABLE_EXTERNAL_SHARE__: boolean | undefined;
 
 const bootLoader = document.getElementById('boot-loader');
 const bootProgressFill = document.getElementById('boot-progress-fill');
@@ -85,7 +88,7 @@ function dismissBootLoader(): void {
     bootLoader.classList.add('is-ready');
     const finish = () => bootLoader.classList.add('is-gone');
     bootLoader.addEventListener('transitionend', finish, { once: true });
-    window.setTimeout(finish, 650);
+    window.setTimeout(finish, 420);
   });
 }
 
@@ -163,8 +166,8 @@ const fog = new FogExp2(activeWeather.fogColor, activeWeather.fogDensity);
 scene.fog = fog;
 
 const camera = new PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.12, 460);
-camera.position.set(1.05, 2.75, -4.6);
-camera.lookAt(-0.35, 1.95, 16.5);
+camera.position.set(1.55, 2.38, -2.4);
+camera.lookAt(-1.25, 2.08, 10.5);
 scene.add(camera);
 
 const hemi = new HemisphereLight(activeWeather.hemiSky, activeWeather.hemiGround, activeWeather.hemiIntensity);
@@ -199,7 +202,6 @@ async function boot(): Promise<void> {
 
   let heroTruck: LivestockTruck | null = null;
   let pig: HeroPig | null = null;
-  let assetsReady = false;
   let pendingStart = false;
 
   // Lazy-loaded post-processing (imported asynchronously AFTER Frame 1 renders!)
@@ -405,9 +407,10 @@ applyWeather(activeWeatherId, false);
 let calloutTimer = 0;
 let sweatEmitTimer = 0;
 let sprayEmitTimer = 0;
+let titleSparkTimer = 0.85;
 
-const introCamStartPos = new Vector3(1.05, 2.75, -4.6);
-const introCamStartLook = new Vector3(-0.35, 1.95, 16.5);
+const introCamStartPos = new Vector3(1.55, 2.38, -2.4);
+const introCamStartLook = new Vector3(-1.25, 2.08, 10.5);
 
 function clearAllObstacles(): void {
   for (const o of obstacles) {
@@ -432,11 +435,20 @@ function seedRevealTraffic(): void {
   scene.add(o1.mesh, o2.mesh, o3.mesh);
 }
 
+let assetsReady = false;
 function seedTitleTraffic(): void {
   clearAllObstacles();
-  const s1 = acquireObstacle('sedan', LANE_CENTERS[0], 46, 0);
-  obstacles.push(s1);
-  scene.add(s1.mesh);
+  // Never spawn concrete barriers during initial boot before real vehicles are loaded!
+  if (!assetsReady) return;
+  // Oncoming lanes are +X (left side of screen when looking from -Z toward +Z).
+  // Staggered live parade with headlights streaking across the wet puddles!
+  const s1 = acquireObstacle('sedan', LANE_CENTERS[2], 32, 0);
+  const s2 = acquireObstacle('van', LANE_CENTERS[3], 60, 2);
+  const s3 = acquireObstacle('semi', LANE_CENTERS[2], 92, 4);
+  // Orient oncoming vehicles facing -Z (straight toward the camera!)
+  for (const v of [s1, s2, s3]) v.mesh.rotation.y = Math.PI;
+  obstacles.push(s1, s2, s3);
+  scene.add(s1.mesh, s2.mesh, s3.mesh);
 }
 
 game.events = {
@@ -511,6 +523,7 @@ game.events = {
     comicFx.pop('CRASH', game.pigX, 1.85, game.pigZ, 'flash', 4.0, 0.92);
     triggerImpact(1.0, 0.16, 'CRASH');
     updateGameOverUI();
+    feedHost?.onCrash?.(Math.round(game.meters));
   },
   onIdleOink: () => audio.playOink(0.95),
   onSpawn: (cmd) => {
@@ -595,8 +608,8 @@ function handleReturnTitle(): void {
   triggerImpact(0);
   game.returnToTitle();
   seedTitleTraffic();
-  camera.position.set(1.9, 3.15, -7.8);
-  camLookCur.set(-1.35, 2.25, 11.5);
+  camera.position.set(1.55, 2.38, -2.4);
+  camLookCur.set(-1.25, 2.08, 10.5);
   syncBodyStateClass();
 }
 
@@ -635,6 +648,7 @@ function cycleWeather(): void { applyWeather(nextWeather(activeWeatherId), true)
 function handleMute(): void { audio.unlock(); audio.toggleMute(); syncToggleLabels(); }
 
 function handleShare(): void {
+  if (typeof __DISABLE_EXTERNAL_SHARE__ !== 'undefined' && __DISABLE_EXTERNAL_SHARE__) return;
   const m = Math.round(game.meters);
   const w = Math.round(game.weightKg);
   const lost = Math.max(0, START_WEIGHT_KG - w);
@@ -860,9 +874,16 @@ function updateTraffic(dt: number): void {
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const o = obstacles[i];
     if (game.phase === 'title') {
-      o.z -= 12 * dt;
-      if (o.z < -26) o.z = 78;
+      const speed = Math.max(18, o.ownSpeed + 6);
+      o.z -= speed * dt;
+      if (o.z < -22) {
+        o.z = 98 + (Math.abs(o.x) * 4.5);
+      }
       o.mesh.position.set(o.x, 0, o.z);
+      if (o.wheels.length > 0) {
+        const wr = (speed / 0.42) * dt;
+        for (const w of o.wheels) w.rotation.x += wr;
+      }
       continue;
     }
 
@@ -961,9 +982,9 @@ function updateRoadLights(): void {
   }
 }
 
-const camPosTarget = new Vector3(1.05, 2.75, -4.6);
-const camLookTarget = new Vector3(-0.35, 1.95, 16.5);
-const camLookCur = new Vector3(-0.35, 1.95, 16.5);
+const camPosTarget = new Vector3(1.55, 2.38, -2.4);
+const camLookTarget = new Vector3(-1.25, 2.08, 10.5);
+const camLookCur = new Vector3(-1.25, 2.08, 10.5);
 const orbitPosScratch = new Vector3();
 const orbitLookScratch = new Vector3();
 
@@ -974,12 +995,16 @@ function updateCamera(dt: number): void {
   const isPortrait = camera.aspect < 0.85;
 
   if (game.phase === 'title') {
-    // Frame the towering livestock semi-trailer + herd of pigs up close so the tailgate drop is unmistakable!
-    const pullZ = isPortrait ? -8.2 : -3.4;
-    const pullX = isPortrait ? -0.9 : 1.15;
-    camPosTarget.set(pullX + Math.sin(t * 0.45) * 0.14, (isPortrait ? 3.2 : 2.75) + Math.sin(t * 0.72) * 0.04, pullZ);
-    camLookTarget.set(isPortrait ? -1.8 : -1.55, isPortrait ? 2.15 : 2.05, 8.8);
-    camera.fov += (computeAdaptiveFov(56) - camera.fov) * Math.min(1, dt * 5);
+    // Dynamic 3/4 hero chase shot: towering livestock semi right, hero pig peeking at us,
+    // oncoming traffic headlights blazing past on the left, wide-open dusk sky above!
+    const pullZ = isPortrait ? -5.8 : -2.4;
+    const pullX = isPortrait ? 0.65 : 1.55;
+    const pullY = isPortrait ? 2.65 : 2.38;
+    const breatheX = Math.sin(t * 0.55) * 0.22;
+    const breatheY = Math.sin(t * 0.92) * 0.06;
+    camPosTarget.set(pullX + breatheX, pullY + breatheY, pullZ);
+    camLookTarget.set(isPortrait ? -1.45 : -1.15, isPortrait ? 2.25 : 2.08, 10.5);
+    camera.fov += (computeAdaptiveFov(isPortrait ? 58 : 54) - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
     camera.position.lerp(camPosTarget, Math.min(1, dt * 6));
     camLookCur.lerp(camLookTarget, Math.min(1, dt * 6));
@@ -1111,6 +1136,15 @@ function updateHUD(dt: number): void {
   if (impactTimer <= 0) impactStrength = 0;
 }
 
+const feedHost = getPigFeedHost();
+if ((typeof __DISABLE_EXTERNAL_SHARE__ !== 'undefined' && __DISABLE_EXTERNAL_SHARE__) || feedHost?.disableExternalShare) {
+  btnShare.style.display = 'none';
+}
+if (feedHost?.storage) {
+  game.setStorage(feedHost.storage);
+}
+
+let hostPaused = false;
 let lastTime = performance.now();
 const fallbackPigPos = new Vector3();
 
@@ -1119,12 +1153,15 @@ function animate(now: number): void {
   const rawDt = Math.min(0.05, (now - lastTime) * 0.001);
   lastTime = now;
 
-  if (game.phase === 'paused') {
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
+  if (game.phase === 'paused' || hostPaused) {
+    if (!hostPaused) {
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
+    }
     return;
   }
 
+  feedHost?.onStep?.(rawDt);
   const effDt = game.step(rawDt);
   const scrollSpeed = game.worldScrollSpeed;
   const speedMag = game.currentSpeed;
@@ -1152,11 +1189,9 @@ function animate(now: number): void {
 
   if (pig) {
     pig.root.position.set(game.pigX, game.pigY, game.pigZ);
-    if (game.phase === 'title') pig.root.rotation.y = Math.PI;
-    else if (game.phase === 'intro_drop') {
-      const turnT = Math.max(0, Math.min(1, (game.orbitAngle - 0.5) / 1.4));
-      pig.root.rotation.y = Math.PI * (1 - turnT);
-    } else pig.root.rotation.y = 0;
+    // In title, pig faces -Z (straight back at the player peeking over the rear wooden slats!).
+    // During intro_drop, it tumbles backward onto the road already aligned toward -Z oncoming traffic!
+    pig.root.rotation.y = 0;
 
     const pigMode =
       game.phase === 'title' ? 'truck_idle'
@@ -1182,6 +1217,17 @@ function animate(now: number): void {
       mode: pigMode,
       tumbleProgress: Math.max(0, Math.min(1, (game.introTime - INTRO_BUMP_TIME) / (INTRO_DROP_END - INTRO_BUMP_TIME))),
     });
+  }
+
+  if (game.phase === 'title' && heroTruck) {
+    // Periodic warning sparks from the loose tailgate latch telegraph the drop before a single click!
+    titleSparkTimer -= rawDt;
+    if (titleSparkTimer <= 0) {
+      titleSparkTimer = 1.15 + Math.random() * 1.45;
+      const sp = new Vector3();
+      heroTruck.latchSparkAnchor.getWorldPosition(sp);
+      particles.emitSparks(sp.x, sp.y, sp.z, 7);
+    }
   }
 
   if (game.phase === 'playing' && !game.isAirborne) {
@@ -1325,7 +1371,7 @@ camera.add(pig.fpvRig);
 heroTruck.root.position.set(game.truckX, 0, game.truckZ);
 heroTruck.update(0.016, game.currentSpeed, game.simTime, game.tailgateAngle, game.truckBumpOffset);
 pig.root.position.set(game.pigX, game.pigY, game.pigZ);
-pig.root.rotation.y = Math.PI;
+pig.root.rotation.y = 0;
 pig.update(0.016, {
   fatness: game.physics.fatness,
   trotCadence: game.physics.trotCadence,
@@ -1344,16 +1390,77 @@ assetsReady = true;
 renderer.render(scene, camera);
 dismissBootLoader();
 
+feedHost?.onAttach?.({
+  startDemo: () => {
+    particles.clearBursts();
+    gameoverEl.classList.remove('visible');
+    openSettingsDrawer(false);
+    titleOverlay.classList.add('hidden');
+    calloutTimer = 0;
+    calloutEl.classList.remove('show');
+    game.setSaveEnabled(false);
+    game.forcePlaying(START_WEIGHT_KG, 0);
+    syncBodyStateClass();
+  },
+  startHuman: (continueRun: boolean) => {
+    game.setSaveEnabled(true);
+    gameoverEl.classList.remove('visible');
+    openSettingsDrawer(false);
+    titleOverlay.classList.add('hidden');
+    if (!continueRun || game.phase !== 'playing') {
+      game.forcePlaying(START_WEIGHT_KG, 0);
+    }
+    syncBodyStateClass();
+  },
+  setPaused: (p: boolean) => {
+    hostPaused = p;
+    if (p) audio.setRumble(0, 46);
+  },
+  setMuted: (m: boolean) => {
+    if (audio.isMuted() !== m) audio.toggleMute();
+    syncToggleLabels();
+  },
+  unlockAudio: () => {
+    audio.unlock();
+  },
+  setSteer: (dir: number) => game.setSteerInput(dir),
+  jump: () => game.jump(),
+  setSlideHeld: (held: boolean) => game.setSlideHeld(held),
+  getState: () => ({
+    phase: game.phase,
+    meters: Math.round(game.meters),
+    weightKg: game.weightKg,
+    bestMeters: game.best.bestMeters,
+    closeCount: game.closeCount,
+    pigX: game.pigX,
+    isAirborne: game.isAirborne,
+    isSliding: game.isSliding,
+    assetsReady,
+    audioMuted: audio.isMuted(),
+    obstacles: obstacles.map((o) => ({
+      kind: o.kind,
+      x: o.x,
+      z: o.z,
+      halfW: o.halfW,
+      halfLen: o.halfLen,
+      jumpable: o.jumpable,
+      clearanceY: o.clearanceY,
+    })),
+  }),
+});
+feedHost?.onReady?.();
+
 if (pendingStart) {
   pendingStart = false;
   handleStart(false);
 }
 
-// Pre-warm semi/barrier pools once priority assets arrive so Wave 1 never freezes!
-for (const kind of ['semi', 'barrier'] as const) {
-  const tmp = acquireObstacle(kind, 0, -200, 1);
-  releaseObstacle(tmp);
-}
+  const o = acquireObstacle('semi', 0, -200, 1);
+  releaseObstacle(o);
+  const ob = acquireObstacle('barrier', 0, -200, 1);
+  releaseObstacle(ob);
+  // Refresh title oncoming parade once priority semi.glb is ready (zero barrier fallback!)
+  if (game.phase === 'title') seedTitleTraffic();
 
 // Stream sedan, suv, van + real PBR asphalt/concrete maps silently in the background!
 loadBackgroundAssets()
@@ -1365,6 +1472,8 @@ loadBackgroundAssets()
       const tmp = acquireObstacle(kind, 0, -200, 1);
       releaseObstacle(tmp);
     }
+    // Upgrade title oncoming parade immediately to real sedans & vans once streamed!
+    if (game.phase === 'title') seedTitleTraffic();
     renderer.compile(scene, camera);
   })
   .catch((err) => console.warn('Background vehicle/PBR stream skipped:', err));

@@ -184,7 +184,7 @@ export class HighwayRoadside {
 
     for (let i = 0; i < 3; i++) {
       const g = new Group();
-      g.position.z = -58 - i * GANTRY_SPACING;
+      g.position.z = -90 - i * GANTRY_SPACING;
       for (const side of [-1, 1]) {
         const pillar = new Mesh(new BoxGeometry(0.62, 8.6, 0.62), darkSteelMat);
         pillar.position.set(side * (GUARDRAIL_X + 0.8), 4.3, 0);
@@ -213,9 +213,10 @@ export class HighwayRoadside {
     }
 
     // Gritty Concrete Motorway Overpass Bridges spanning high overhead!
+    // Initialized so neither bridge parks directly above the Title camera lens.
     for (let i = 0; i < 2; i++) {
       const b = new Group();
-      b.position.z = -96 - i * 144;
+      b.position.z = 84 - i * 148;
       const deck = new Mesh(new BoxGeometry(GUARDRAIL_X * 2 + 34, 1.8, 9.5), bridgeConcreteMat);
       deck.position.set(0, 9.8, 0);
       const lipL = new Mesh(new BoxGeometry(GUARDRAIL_X * 2 + 34, 0.85, 0.42), concreteMat);

@@ -8,7 +8,14 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4188 --strictPort",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/sim/weightEngine.test.ts"
+    "test": "node --experimental-strip-types --test src/sim/weightEngine.test.ts",
+    "verify:all": "npm run typecheck && npm test && npm run build && npm run verify:taptap && npm run verify:toy",
+    "build:taptap": "node taptap-play/scripts/build.mjs",
+    "verify:taptap": "node ../_system/taptap-play-kit/tap.mjs verify taptap-play",
+    "pack:taptap": "node ../_system/taptap-play-kit/tap.mjs pack taptap-play --out-dir /tmp/pig-highway-taptap-pack",
+    "build:toy": "node bilibili-toy/scripts/build.mjs",
+    "verify:toy": "node ../_system/bilibili-toy-kit/toy-kit.mjs verify bilibili-toy",
+    "pack:toy": "node ../_system/bilibili-toy-kit/toy-kit.mjs pack bilibili-toy --out-dir /tmp/pig-highway-toy-pack"
   },
   "dependencies": {
     "three": "^0.185.1"

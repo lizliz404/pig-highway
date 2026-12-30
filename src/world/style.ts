@@ -20,6 +20,7 @@ import {
   Sprite,
 } from 'three';
 import { addInkOutline, createToonMaterial } from './toonShader';
+import { getPigFeedHost } from '../hostBridge';
 
 export type ArtStyle = 'real' | 'comic';
 
@@ -27,16 +28,18 @@ export const STYLE_STORAGE_KEY = 'pig-highway-style';
 
 export function loadArtStyle(): ArtStyle {
   try {
-    const saved = window.localStorage.getItem(STYLE_STORAGE_KEY);
-    return saved === 'comic' ? 'comic' : 'real';
+    const store = getPigFeedHost()?.storage ?? window.localStorage;
+    const saved = store.getItem(STYLE_STORAGE_KEY);
+    return saved === 'real' ? 'real' : 'comic';
   } catch {
-    return 'real';
+    return 'comic';
   }
 }
 
 export function saveArtStyle(style: ArtStyle): void {
   try {
-    window.localStorage.setItem(STYLE_STORAGE_KEY, style);
+    const store = getPigFeedHost()?.storage ?? window.localStorage;
+    store.setItem(STYLE_STORAGE_KEY, style);
   } catch {
     // ignore storage quota / privacy mode errors
   }
@@ -66,7 +69,7 @@ interface StyleMeshRecord {
   comicColorOverride?: number;
 }
 
-let currentStyle: ArtStyle = 'real';
+let currentStyle: ArtStyle = 'comic';
 const records: StyleMeshRecord[] = [];
 const outlineSet = new WeakSet<Object3D>();
 const registeredSet = new WeakSet<Mesh>();
