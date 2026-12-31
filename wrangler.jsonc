@@ -1,6 +1,7 @@
 {
   "name": "pig-highway",
   "compatibility_date": "2026-12-29",
+  "workers_dev": false,
   "assets": {
     "directory": "./dist",
     "not_found_handling": "none"
