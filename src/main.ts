@@ -63,6 +63,14 @@ import {
   type WeatherId,
 } from './world/weather';
 import { getPigFeedHost } from './hostBridge';
+import './ui/shellSettings.css';
+import {
+  createSettingsModel,
+  mountSettingsSheet,
+  type SettingsSheetController,
+  type ShellLang,
+  type ShellSettingsStorage,
+} from './ui/settingsSheet';
 
 declare const __DISABLE_EXTERNAL_SHARE__: boolean | undefined;
 
@@ -99,23 +107,8 @@ const btnRetry = document.getElementById('btn-retry')!;
 const btnShare = document.getElementById('btn-share')!;
 const btnGoTitle = document.getElementById('btn-go-title')!;
 const btnTopAction = document.getElementById('btn-top-action')!;
-const btnDrawerClose = document.getElementById('btn-drawer-close')!;
 const icoGear = document.getElementById('ico-gear')!;
 const icoPause = document.getElementById('ico-pause')!;
-const pauseOverlay = document.getElementById('pause-overlay')!;
-const drawerTag = document.getElementById('drawer-tag')!;
-const pauseStats = document.getElementById('pause-stats')!;
-const pauseFooter = document.getElementById('pause-footer')!;
-const btnResume = document.getElementById('btn-resume')!;
-const btnPauseRestart = document.getElementById('btn-pause-restart')!;
-const btnPauseTitle = document.getElementById('btn-pause-title')!;
-const wxButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#p-wx-group [data-weather]'));
-const pCam3p = document.getElementById('p-cam-3p')!;
-const pCam1p = document.getElementById('p-cam-1p')!;
-const pSfx = document.getElementById('p-sfx')!;
-const pSfxState = document.getElementById('p-sfx-state')!;
-const pArtReal = document.getElementById('p-art-real')!;
-const pArtComic = document.getElementById('p-art-comic')!;
 const hudEl = document.getElementById('hud')!;
 const hudMeters = document.getElementById('hud-meters')!;
 const hudWeight = document.getElementById('hud-weight')!;
@@ -285,28 +278,10 @@ function triggerImpact(strength: number, durationSec = 0.17, stampWord?: string)
 let firstPerson = false;
 let lightningTimer = 4.5;
 let lightningFlash = 0;
+let settingsSheet: SettingsSheetController | null = null;
 
 function syncToggleLabels(): void {
-  const isComic = activeStyle === 'comic';
-  pArtReal.classList.toggle('is-active', !isComic);
-  pArtReal.setAttribute('aria-selected', String(!isComic));
-  pArtComic.classList.toggle('is-active', isComic);
-  pArtComic.setAttribute('aria-selected', String(isComic));
-
-  for (const btn of wxButtons) {
-    const active = btn.dataset.weather === activeWeatherId;
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-checked', String(active));
-  }
-
-  pCam3p.classList.toggle('is-active', !firstPerson);
-  pCam3p.setAttribute('aria-checked', String(!firstPerson));
-  pCam1p.classList.toggle('is-active', firstPerson);
-  pCam1p.setAttribute('aria-checked', String(firstPerson));
-
-  const soundOn = !audio.isMuted();
-  pSfx.setAttribute('aria-checked', String(soundOn));
-  pSfxState.textContent = soundOn ? 'ON' : 'OFF';
+  settingsSheet?.refresh();
 }
 
 function applyWeather(id: WeatherId, notify = false): void {
@@ -565,15 +540,157 @@ function updateGameOverUI(): void {
 
 let settingsOpen = false;
 
+const ICON_ART_REAL = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="currentColor" fill-opacity="0.16"/><path d="M16.8 6.8a7.8 7.8 0 0 1-9.6 10.6 8.3 8.3 0 0 0 9.6-10.6Z" fill="currentColor" fill-opacity="0.28" stroke="none"/><path d="M8.2 9.4a4.4 4.4 0 0 1 3.6-2.9" stroke-width="2.3"/><circle cx="7.4" cy="12.2" r="0.9" fill="currentColor" stroke="none"/></svg>`;
+const ICON_ART_COMIC = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 3.2l2.1 5.6 5.6 2.1-5.6 2.1-2.1 5.6-2.1-5.6-5.6-2.1 5.6-2.1 2.1-5.6Z" fill="currentColor" fill-opacity="0.2"/><path d="M18.8 16.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="currentColor" stroke="none"/></svg>`;
+
+const safeStorage: ShellSettingsStorage = {
+  getItem(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  },
+  setItem(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* ignore */ }
+  },
+};
+
+const settingsModel = createSettingsModel(
+  { sfxEnabled: !audio.isMuted(), lang: 'en' },
+  { storage: safeStorage, storageKey: 'pig-highway:shell-settings-v1' },
+);
+if (!settingsModel.getState().sfxEnabled && !audio.isMuted()) audio.toggleMute();
+
+function applyLangToShell(lang: ShellLang): void {
+  const zh = lang === 'zh-CN';
+  document.documentElement.lang = lang;
+  btnTopAction.setAttribute('aria-label', zh ? '设置' : 'Settings');
+  const startSpan = btnStart.querySelector('span');
+  if (startSpan) startSpan.textContent = zh ? '开跑' : 'PLAY';
+}
+
+settingsSheet = mountSettingsSheet({
+  model: settingsModel,
+  backdropId: 'pause-overlay',
+  closeButtonId: 'btn-drawer-close',
+  closeOnEscape: false,
+  getHeader: (st) => {
+    const zh = st.lang === 'zh-CN';
+    const isRunPause = game.phase === 'paused';
+    return {
+      title: isRunPause ? (zh ? '已暂停' : 'PAUSED') : (zh ? '设置' : 'SETTINGS'),
+      subtitle: isRunPause ? `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} KG` : '',
+    };
+  },
+  renderBody: (_grid, st, helpers) => {
+    const zh = st.lang === 'zh-CN';
+    const artSeg = helpers.makeSegmented(
+      [
+        { value: 'real', label: zh ? '写实' : 'Real', id: 'p-art-real', ariaLabel: 'Realistic', title: 'Realistic (T)', html: ICON_ART_REAL },
+        { value: 'comic', label: zh ? '漫画' : 'Comic', id: 'p-art-comic', ariaLabel: 'Comic', title: 'Comic (T)', html: ICON_ART_COMIC },
+      ],
+      activeStyle,
+      (v) => setArtStyle(v as ArtStyle, true, false),
+      'sk-seg--icon',
+    );
+    artSeg.id = 'p-art-group';
+    helpers.addRow(zh ? '画风' : 'Look', artSeg);
+
+    helpers.addRow(
+      zh ? '视角' : 'Camera',
+      helpers.makeSegmented(
+        [
+          { value: '3p', label: '3P', id: 'p-cam-3p' },
+          { value: '1p', label: '1P', id: 'p-cam-1p' },
+        ],
+        firstPerson ? '1p' : '3p',
+        (v) => setCameraMode(v === '1p'),
+      ),
+    );
+
+    const wxSeg = helpers.makeSegmented(
+      [
+        { value: 'twilight', label: zh ? '黄昏' : 'TWILIGHT', dataset: { weather: 'twilight' } },
+        { value: 'storm', label: zh ? '暴雨' : 'STORM', dataset: { weather: 'storm' } },
+        { value: 'sunny', label: zh ? '晴日' : 'SUNNY', dataset: { weather: 'sunny' } },
+        { value: 'fog', label: zh ? '浓雾' : 'FOG', dataset: { weather: 'fog' } },
+      ],
+      activeWeatherId,
+      (v) => applyWeather(v as WeatherId, false),
+      'sk-seg--weather',
+    );
+    wxSeg.id = 'p-wx-group';
+    helpers.addRow(zh ? '天气' : 'Weather', wxSeg, 'sk-sheet__row--stack sk-sheet__row--weather');
+
+    helpers.addRow(
+      zh ? '音效' : 'Sound',
+      helpers.makeSegmented(
+        [
+          { value: 'on', label: zh ? '开' : 'ON', id: 'p-sfx-on' },
+          { value: 'off', label: zh ? '关' : 'OFF', id: 'p-sfx-off' },
+        ],
+        audio.isMuted() ? 'off' : 'on',
+        (v) => {
+          audio.unlock();
+          const wantMute = v === 'off';
+          if (audio.isMuted() !== wantMute) audio.toggleMute();
+          settingsModel.update({ sfxEnabled: !wantMute });
+        },
+      ),
+    );
+
+    helpers.addRow(
+      zh ? '语言' : 'Language',
+      helpers.makeSegmented<ShellLang>(
+        [
+          { value: 'zh-CN', label: '中文' },
+          { value: 'en', label: 'EN' },
+        ],
+        st.lang,
+        (v) => settingsModel.setLang(v),
+      ),
+    );
+  },
+  renderFooter: (footer, st) => {
+    if (game.phase !== 'paused') return false;
+    const zh = st.lang === 'zh-CN';
+    const resumeBtn = document.createElement('button');
+    resumeBtn.type = 'button';
+    resumeBtn.id = 'btn-resume';
+    resumeBtn.className = 'sk-btn sk-btn--accent';
+    resumeBtn.textContent = zh ? '继续' : 'RESUME';
+    resumeBtn.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
+
+    const restartBtn = document.createElement('button');
+    restartBtn.type = 'button';
+    restartBtn.id = 'btn-pause-restart';
+    restartBtn.className = 'sk-btn';
+    restartBtn.textContent = zh ? '重开' : 'RESTART';
+    restartBtn.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
+
+    const titleBtn = document.createElement('button');
+    titleBtn.type = 'button';
+    titleBtn.id = 'btn-pause-title';
+    titleBtn.className = 'sk-btn';
+    titleBtn.textContent = zh ? '标题' : 'TITLE';
+    titleBtn.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
+
+    footer.append(resumeBtn, restartBtn, titleBtn);
+    return true;
+  },
+  getNote: (st) =>
+    st.lang === 'zh-CN'
+      ? '操作：A/D 或滑动变道 · W/空格 跳跃 · S 滑铲 · T 画风 · V 视角 · M 静音'
+      : 'Controls: A/D or Drag Steer · W/Space Jump · S Slide · T Look · V Cam · M Sound',
+  onRequestClose: () => handleTogglePause(),
+});
+
+settingsModel.subscribe((st) => {
+  applyLangToShell(st.lang);
+});
+applyLangToShell(settingsModel.getState().lang);
+
 function openSettingsDrawer(open: boolean): void {
   settingsOpen = open;
-  const isRunPause = game.phase === 'paused';
-  drawerTag.textContent = isRunPause ? 'PAUSED' : 'SETTINGS';
-  pauseStats.textContent = isRunPause
-    ? `${Math.round(game.meters)} m · ${Math.round(game.weightKg)} KG`
-    : '';
-  pauseFooter.hidden = !isRunPause;
-  pauseOverlay.classList.toggle('visible', open);
+  if (open) settingsSheet?.open();
+  else settingsSheet?.close();
 }
 
 function handleStart(randomizeWeather = true): void {
@@ -645,7 +762,12 @@ function toggleCameraMode(): void {
 }
 
 function cycleWeather(): void { applyWeather(nextWeather(activeWeatherId), true); }
-function handleMute(): void { audio.unlock(); audio.toggleMute(); syncToggleLabels(); }
+function handleMute(): void {
+  audio.unlock();
+  audio.toggleMute();
+  settingsModel.update({ sfxEnabled: !audio.isMuted() });
+  syncToggleLabels();
+}
 
 function handleShare(): void {
   if (typeof __DISABLE_EXTERNAL_SHARE__ !== 'undefined' && __DISABLE_EXTERNAL_SHARE__) return;
@@ -662,25 +784,6 @@ btnRetry.addEventListener('click', (e) => { e.stopPropagation(); handleStart(tru
 btnShare.addEventListener('click', (e) => { e.stopPropagation(); handleShare(); });
 btnGoTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
 btnTopAction.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
-btnDrawerClose.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
-pauseOverlay.addEventListener('click', (e) => {
-  if (e.target === pauseOverlay && settingsOpen) handleTogglePause();
-});
-btnResume.addEventListener('click', (e) => { e.stopPropagation(); handleTogglePause(); });
-btnPauseRestart.addEventListener('click', (e) => { e.stopPropagation(); handleStart(true); });
-btnPauseTitle.addEventListener('click', (e) => { e.stopPropagation(); handleReturnTitle(); });
-pArtReal.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('real', true, false); });
-pArtComic.addEventListener('click', (e) => { e.stopPropagation(); setArtStyle('comic', true, false); });
-for (const btn of wxButtons) {
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const id = btn.dataset.weather as WeatherId | undefined;
-    if (id && id in WEATHER_PRESETS) applyWeather(id, false);
-  });
-}
-pCam3p.addEventListener('click', (e) => { e.stopPropagation(); setCameraMode(false); });
-pCam1p.addEventListener('click', (e) => { e.stopPropagation(); setCameraMode(true); });
-pSfx.addEventListener('click', (e) => { e.stopPropagation(); handleMute(); });
 
 renderer.domElement.addEventListener('pointerdown', () => {
   if (game.phase === 'title') handleStart(false);
@@ -1418,6 +1521,7 @@ feedHost?.onAttach?.({
   },
   setMuted: (m: boolean) => {
     if (audio.isMuted() !== m) audio.toggleMute();
+    settingsModel.update({ sfxEnabled: !m });
     syncToggleLabels();
   },
   unlockAudio: () => {

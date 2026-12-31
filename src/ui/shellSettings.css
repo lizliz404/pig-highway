@@ -1,0 +1,428 @@
+/* Studio Shell Kit Settings Drawer (`_system/shell-kit/shell.css` section 3) themed for Highway Pig (Real + Comic) */
+
+:root {
+  --sk-surface-strong: rgba(14, 18, 25, 0.88);
+  --sk-border: rgba(255, 255, 255, 0.12);
+  --sk-text: #f4f3eb;
+  --sk-text-muted: rgba(244, 243, 235, 0.64);
+  --sk-accent: #eab127;
+  --sk-accent-ink: #0b0f16;
+  --sk-radius: 18px;
+  --sk-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --sk-safe-top: env(safe-area-inset-top, 0px);
+  --sk-safe-right: env(safe-area-inset-right, 0px);
+  --sk-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --sk-safe-left: env(safe-area-inset-left, 0px);
+}
+
+.sk-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  padding:
+    max(12px, var(--sk-safe-top))
+    max(12px, var(--sk-safe-right))
+    max(12px, var(--sk-safe-bottom))
+    max(12px, var(--sk-safe-left));
+  background: rgba(4, 7, 12, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--sk-ease-out);
+}
+
+.sk-sheet-backdrop[data-open="true"],
+.sk-sheet-backdrop.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sk-sheet {
+  position: relative;
+  width: min(92vw, 432px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px 18px;
+  border-radius: var(--sk-radius);
+  background: var(--sk-surface-strong);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid var(--sk-border);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.66), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: var(--sk-text);
+  font-family: var(--font-mono);
+  transform: translateY(8px) scale(0.98);
+  transition: opacity 220ms var(--sk-ease-out), transform 240ms var(--sk-ease-out);
+}
+
+.sk-sheet-backdrop[data-open="true"] .sk-sheet,
+.sk-sheet-backdrop.visible .sk-sheet {
+  transform: translateY(0) scale(1);
+}
+
+.sk-sheet__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sk-sheet__title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sk-sheet__title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(244, 243, 235, 0.92);
+}
+
+.sk-sheet__subtitle {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(234, 177, 39, 0.92);
+}
+
+.sk-sheet__close {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--sk-text);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background 140ms ease, transform 100ms ease;
+}
+
+.sk-sheet__close:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.sk-sheet__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sk-sheet__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.sk-sheet__row--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.sk-sheet__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(244, 243, 235, 0.58);
+  flex-shrink: 0;
+}
+
+.sk-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  min-width: 148px;
+}
+
+.sk-seg--weather {
+  width: 100%;
+  min-width: 0;
+  grid-auto-flow: initial;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.sk-seg--icon {
+  min-width: 114px;
+}
+
+.sk-seg button {
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sk-text-muted);
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.sk-seg button:hover {
+  color: #f4f3eb;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sk-seg button[aria-pressed="true"],
+.sk-seg button.is-active {
+  background: rgba(234, 177, 39, 0.2);
+  color: #ffd773;
+  border-color: rgba(234, 177, 39, 0.48);
+}
+
+.sk-seg button .ui-ico {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+
+.sk-sheet__footer {
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 8px;
+}
+
+.sk-sheet__footer[hidden] {
+  display: none;
+}
+
+.sk-btn {
+  appearance: none;
+  cursor: pointer;
+  min-height: 48px;
+  border-radius: 11px;
+  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f4f3eb;
+  transition: background 140ms ease, transform 100ms ease;
+}
+
+.sk-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.sk-btn:active {
+  transform: scale(0.98);
+}
+
+.sk-btn--accent {
+  background: #f4f3eb;
+  color: #0b0f16;
+  border-color: #f4f3eb;
+}
+
+.sk-btn--accent:hover {
+  background: #ffffff;
+}
+
+.sk-sheet__note {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  line-height: 1.45;
+  letter-spacing: 0.05em;
+  color: rgba(244, 243, 235, 0.56);
+  text-align: center;
+}
+
+/* ====== Comic Skin Theme Overrides ====== */
+body[data-style="comic"] .sk-sheet-backdrop {
+  background: rgba(17, 12, 28, 0.58);
+}
+
+body[data-style="comic"] .sk-sheet {
+  background: #f8f4ea;
+  color: #110c1c;
+  border: 3px solid #110c1c;
+  border-radius: 14px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 7px 7px 0 #110c1c, 0 24px 64px rgba(17, 12, 28, 0.45);
+}
+
+body[data-style="comic"] .sk-sheet__header {
+  border-bottom: 2px solid rgba(17, 12, 28, 0.16);
+}
+
+body[data-style="comic"] .sk-sheet__title {
+  color: #110c1c;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+body[data-style="comic"] .sk-sheet__subtitle {
+  color: #d61b82;
+}
+
+body[data-style="comic"] .sk-sheet__close {
+  border: 2.5px solid #110c1c;
+  background: #fffef8;
+  color: #110c1c;
+  box-shadow: 2px 2px 0 #110c1c;
+}
+
+body[data-style="comic"] .sk-sheet__close:hover {
+  background: #ffe438;
+}
+
+body[data-style="comic"] .sk-sheet__label {
+  color: rgba(17, 12, 28, 0.68);
+}
+
+body[data-style="comic"] .sk-seg {
+  background: #ede6d6;
+  border: 2px solid #110c1c;
+  border-radius: 10px;
+}
+
+body[data-style="comic"] .sk-seg button {
+  color: rgba(17, 12, 28, 0.64);
+  border-radius: 7px;
+}
+
+body[data-style="comic"] .sk-seg button[aria-pressed="true"],
+body[data-style="comic"] .sk-seg button.is-active {
+  background: #ffe438;
+  color: #110c1c;
+  border: 2px solid #110c1c;
+  box-shadow: 2px 2px 0 #110c1c;
+}
+
+body[data-style="comic"] .sk-sheet__footer {
+  border-top: 2px solid rgba(17, 12, 28, 0.16);
+}
+
+body[data-style="comic"] .sk-btn {
+  border: 2.5px solid #110c1c;
+  background: #ede6d6;
+  color: #110c1c;
+  box-shadow: 2.5px 2.5px 0 #110c1c;
+  border-radius: 9px;
+}
+
+body[data-style="comic"] .sk-btn--accent {
+  background: #ff2aa6;
+  color: #fffef5;
+}
+
+body[data-style="comic"] .sk-sheet__note {
+  border-top: 2px solid rgba(17, 12, 28, 0.12);
+  color: rgba(17, 12, 28, 0.64);
+}
+
+/* >= 48px mobile touch targets */
+@media (pointer: coarse), (max-width: 600px), (max-height: 500px) {
+  .sk-sheet__close {
+    width: 48px;
+    height: 48px;
+  }
+  .sk-seg button,
+  .sk-btn {
+    min-height: 48px;
+  }
+  .sk-seg--weather button {
+    font-size: 9.8px;
+    letter-spacing: 0.03em;
+    padding: 0 4px;
+  }
+}
+
+@media (max-width: 420px) {
+  .sk-sheet {
+    width: min(95vw, 400px);
+    padding: 14px 14px 14px;
+  }
+}
+
+/* Mobile Landscape (e.g., 844x390): zero clipping, >=48px targets */
+@media (max-height: 500px) {
+  .sk-sheet {
+    width: min(94vw, 700px);
+    padding: 10px 14px 12px;
+    gap: 8px;
+    border-radius: 15px;
+  }
+  .sk-sheet__header {
+    padding-bottom: 6px;
+  }
+  .sk-sheet__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 14px;
+    align-items: center;
+  }
+  .sk-sheet__row--weather {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+  .sk-sheet__row--weather .sk-seg--weather {
+    flex: 1;
+  }
+  .sk-sheet__footer {
+    padding-top: 8px;
+  }
+  .sk-sheet__note {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-sheet-backdrop,
+  .sk-sheet {
+    transition-duration: 1ms !important;
+  }
+}
