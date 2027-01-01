@@ -63,10 +63,10 @@ export class HeroPig {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         mats.forEach((raw) => {
           const mat = raw as MeshStandardMaterial;
-          // Wet rain sheen on real sculpted skin & muddy hooves (gentle pink bounce keeps hero legible in storm gloom!)
-          mat.roughness = Math.min(mat.roughness ?? 0.65, 0.54);
-          mat.emissive.setHex(0x4a1724);
-          mat.emissiveIntensity = 0.14;
+          // Preserve real tevy.dev pig_rough1 / pig_normal1 bristles & mud detail (never crush into shiny flesh balloon!)
+          mat.roughness = Math.max(mat.roughness ?? 0.76, 0.72);
+          mat.emissive.setHex(0x3a1420);
+          mat.emissiveIntensity = 0.08;
         });
       }
     });
@@ -173,10 +173,10 @@ export class HeroPig {
     const f = state.fatness;
     const sb = state.slideBlend;
 
-    // Real-time non-linear 140 kg → 52 kg slimming scale (fat barrel -> lean sprinter!)
-    const sx = 0.86 + f * 0.54;
-    const sy = 0.90 + f * 0.26;
-    const sz = 1.02 + f * 0.08;
+    // Subtle natural 140 kg → 52 kg slimming scale (keeps real pig.glb anatomy instead of inflating into a flesh cube!)
+    const sx = 0.88 + f * 0.24;
+    const sy = 0.92 + f * 0.14;
+    const sz = 1.00 + f * 0.04;
 
     this.headbandGroup.visible = f < 0.72;
     this.trotPhase += dt * (state.mode === 'running' ? 12.8 * state.trotCadence : 6.0);

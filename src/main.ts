@@ -1199,13 +1199,13 @@ function updateCamera(dt: number): void {
     camPosTarget.set(game.pigX + Math.sin(t * 0.6) * 2.0 + 2.4, 2.85, isPortrait ? 7.6 : 5.8);
     camLookTarget.set(game.pigX, 0.65, -2.5);
   } else {
-    // Tight close 3P option (toggle via V / Settings): right over the boar's shoulders, never far away!
+    // Tight close over-the-shoulder 3P (V / Settings): slight +0.34m off-center & +1.24m height reveals real pig flank, spine, ear & trotters!
     camPosTarget.set(
-      game.pigX * (isPortrait ? 0.92 : 0.96),
-      (isPortrait ? 1.18 : 0.96) - game.slideBlend * 0.24 + game.pigY * 0.24,
-      (isPortrait ? 2.95 : 2.18) - game.physics.leanness * 0.18,
+      game.pigX * (isPortrait ? 0.92 : 0.96) + (isPortrait ? 0.22 : 0.34),
+      (isPortrait ? 1.42 : 1.24) - game.slideBlend * 0.24 + game.pigY * 0.24,
+      (isPortrait ? 2.75 : 2.08) - game.physics.leanness * 0.16,
     );
-    camLookTarget.set(game.pigX * 0.94, 0.98 + game.pigY * 0.20, -28.0);
+    camLookTarget.set(game.pigX * 0.94, 0.88 + game.pigY * 0.20, -24.0);
   }
 
   const speedJitter = game.phase === 'playing' ? (0.010 + game.physics.leanness * 0.014 + passGustShake * 0.08) : 0;
