@@ -15,7 +15,6 @@ import {
   LoopRepeat,
   Mesh,
   MeshStandardMaterial,
-  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
@@ -137,21 +136,8 @@ export class HeroPig {
     }
     this.setClip('idle', 1.0);
 
-    // Lightweight 1P snout rig (nostrils stay cleanly visible on lower screen edge in 1P cam)
-    const snoutMat = new MeshStandardMaterial({ color: 0xe6849c, roughness: 0.42 });
-    const eyeMat = new MeshStandardMaterial({ color: 0x151113, roughness: 0.14 });
-    const fpvSnoutGeo = new CylinderGeometry(0.18, 0.21, 0.19, 20);
-    fpvSnoutGeo.rotateX(Math.PI / 2);
-    const fpvSnout = new Mesh(fpvSnoutGeo, snoutMat);
-    fpvSnout.scale.set(1.26, 0.85, 1.0);
-    fpvSnout.position.set(0, -0.32, -0.72);
-    for (const side of [-1, 1]) {
-      const n = new Mesh(new SphereGeometry(0.042, 10, 8), eyeMat);
-      n.position.set(side * 0.08, -0.28, -0.82);
-      n.scale.set(0.85, 1.1, 0.42);
-      this.fpvRig.add(n);
-    }
-    this.fpvRig.add(fpvSnout);
+    // Keep 1P view cleanly unobstructed at snout height (0.38m) rather than rendering primitive sphere/cylinder blobs!
+    // Players see the real sculpted pig.glb in Title, 180° drop intro, Game Over, and tight 3P mode (V / Settings).
     this.fpvRig.visible = false;
 
     // Register sculpted GLB pig + headband + 1P snout for live REAL ↔ COMIC switching!
@@ -254,10 +240,5 @@ export class HeroPig {
     this.bodyPivot.rotation.z = waddleRoll + bankRoll;
     this.bodyPivot.rotation.x = (state.isAirborne ? -0.18 : 0) + sb * 0.12;
     this.bodyPivot.rotation.y = Math.max(-0.30, Math.min(0.30, -state.latVel * 0.022));
-
-    if (this.fpvRig.visible) {
-      this.fpvRig.position.y = Math.abs(Math.sin(this.trotPhase)) * 0.026 - sb * 0.04;
-      this.fpvRig.rotation.z = bankRoll * 0.3;
-    }
   }
 }

@@ -275,7 +275,7 @@ function triggerImpact(strength: number, durationSec = 0.17, stampWord?: string)
   }
 }
 
-let firstPerson = false;
+let firstPerson = true;
 let lightningTimer = 4.5;
 let lightningFlash = 0;
 let settingsSheet: SettingsSheetController | null = null;
@@ -1166,14 +1166,23 @@ function updateCamera(dt: number): void {
   if (firstPerson && game.phase === 'playing') {
     if (pig) {
       pig.fpvRig.visible = true;
+      // Keep 1P snout cleanly nestled along bottom screen edge (~12% height) across portrait & desktop!
+      const rigScale = isPortrait ? 0.56 : 1.0;
+      pig.fpvRig.scale.setScalar(rigScale);
+      pig.fpvRig.position.z = isPortrait ? -0.10 : 0.0;
       pig.root.visible = false;
     }
-    const gustX = (Math.random() - 0.5) * passGustShake * 0.14;
-    const gustY = (Math.random() - 0.5) * passGustShake * 0.10;
-    camera.position.set(game.pigX + shakeX * 0.5 + gustX, game.pigY + 0.62 - game.slideBlend * 0.28 + shakeY * 0.5 + gustY, -0.35);
-    camera.lookAt(game.pigX * 0.88, 0.72 - game.slideBlend * 0.16, -28);
-    camera.rotation.z += Math.max(-0.08, Math.min(0.08, -game.latVel * 0.008));
-    camera.fov += (computeAdaptiveFov(78 + game.physics.leanness * 14 + fovPunch) - camera.fov) * Math.min(1, dt * 8);
+    const gustX = (Math.random() - 0.5) * passGustShake * 0.12;
+    const gustY = (Math.random() - 0.5) * passGustShake * 0.08;
+    // True pig-snout / wrongwaychicken beak-height POV (`0.38m` standing, `0.20m` sliding, `FOV 80°–94°`!)
+    camera.position.set(
+      game.pigX + shakeX * 0.45 + gustX,
+      game.pigY + 0.38 - game.slideBlend * 0.18 + shakeY * 0.45 + gustY,
+      0.0,
+    );
+    camera.lookAt(game.pigX * 0.96, 0.58 + game.pigY * 0.15 - game.slideBlend * 0.14, -28);
+    camera.rotation.z += Math.max(-0.085, Math.min(0.085, -game.latVel * 0.009));
+    camera.fov += (computeAdaptiveFov(80 + game.physics.leanness * 14 + fovPunch + passGustShake * 2.4) - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();
     return;
   }
@@ -1182,7 +1191,7 @@ function updateCamera(dt: number): void {
     pig.fpvRig.visible = false;
     pig.root.visible = true;
   }
-  const baseSpeedFov = 70 + game.physics.leanness * 14 + fovPunch + passGustShake * 2.6;
+  const baseSpeedFov = 74 + game.physics.leanness * 14 + fovPunch + passGustShake * 2.6;
   camera.fov += (computeAdaptiveFov(baseSpeedFov) - camera.fov) * Math.min(1, dt * 7);
   camera.updateProjectionMatrix();
 
@@ -1190,13 +1199,13 @@ function updateCamera(dt: number): void {
     camPosTarget.set(game.pigX + Math.sin(t * 0.6) * 2.0 + 2.4, 2.85, isPortrait ? 7.6 : 5.8);
     camLookTarget.set(game.pigX, 0.65, -2.5);
   } else {
-    // Low-slung behind-the-pig dread cam: pig anchored center-lower frame, ears & oncoming bumper clearly readable!
+    // Tight close 3P option (toggle via V / Settings): right over the boar's shoulders, never far away!
     camPosTarget.set(
-      game.pigX * (isPortrait ? 0.90 : 0.94),
-      (isPortrait ? 1.56 : 1.32) - game.slideBlend * 0.28 + game.pigY * 0.24,
-      (isPortrait ? 4.20 : 3.28) - game.physics.leanness * 0.24,
+      game.pigX * (isPortrait ? 0.92 : 0.96),
+      (isPortrait ? 1.18 : 0.96) - game.slideBlend * 0.24 + game.pigY * 0.24,
+      (isPortrait ? 2.95 : 2.18) - game.physics.leanness * 0.18,
     );
-    camLookTarget.set(game.pigX * (isPortrait ? 0.84 : 0.90), 1.08 + game.pigY * 0.20, -28.0);
+    camLookTarget.set(game.pigX * 0.94, 0.98 + game.pigY * 0.20, -28.0);
   }
 
   const speedJitter = game.phase === 'playing' ? (0.010 + game.physics.leanness * 0.014 + passGustShake * 0.08) : 0;

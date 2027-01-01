@@ -65,17 +65,33 @@ export interface VehicleObstacle {
 }
 
 function createGlareSpriteTexture(): CanvasTexture {
+  // Crisp incandescent headlight flare curve matching wrongwaychicken's world.js shader:
+  // `exp(-r*r*60)*2.2 + 0.1*pow(1-r, 3)` — blinding pin-sharp halogen core + delicate soft halo!
+  const size = 256;
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = size;
+  c.height = size;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0.0, 'rgba(255,248,232,1.0)');
-  grad.addColorStop(0.18, 'rgba(255,228,175,0.72)');
-  grad.addColorStop(0.45, 'rgba(255,198,125,0.20)');
-  grad.addColorStop(1.0, 'rgba(255,180,95,0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const half = size * 0.5;
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const nx = (px + 0.5 - half) / half;
+      const ny = (py + 0.5 - half) / half;
+      const r = Math.hypot(nx, ny);
+      if (r >= 1) continue;
+      const core = Math.exp(-r * r * 42.0) * 1.45;
+      const halo = 0.18 * Math.pow(Math.max(0, 1.0 - r), 3.0);
+      const a = Math.min(1, core + halo);
+      const idx = (py * size + px) * 4;
+      d[idx] = 255;
+      d[idx + 1] = Math.round(230 + Math.min(1, core) * 25);
+      d[idx + 2] = Math.round(182 + Math.min(1, core) * 73);
+      d[idx + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
   const tex = new CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;
@@ -201,8 +217,8 @@ function addContactShadow(parent: Group, width: number, length: number): void {
 function addHeadlightGlare(parent: Group, x: number, y: number, z: number, radius: number): void {
   const sprite = new Sprite(SHARED.beamMat);
   sprite.position.set(x, y, z + 0.14);
-  const s = radius * 1.38;
-  sprite.scale.set(s * 1.25, s * 0.78, 1);
+  const s = radius * 1.15;
+  sprite.scale.set(s * 1.12, s * 0.96, 1);
   parent.add(sprite);
 }
 
