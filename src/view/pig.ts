@@ -64,10 +64,10 @@ export class HeroPig {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         mats.forEach((raw) => {
           const mat = raw as MeshStandardMaterial;
-          // Wet rain sheen on real sculpted skin & muddy hooves (low emissive preserves form!)
+          // Wet rain sheen on real sculpted skin & muddy hooves (gentle pink bounce keeps hero legible in storm gloom!)
           mat.roughness = Math.min(mat.roughness ?? 0.65, 0.54);
-          mat.emissive.setHex(0x280d14);
-          mat.emissiveIntensity = 0.06;
+          mat.emissive.setHex(0x4a1724);
+          mat.emissiveIntensity = 0.14;
         });
       }
     });

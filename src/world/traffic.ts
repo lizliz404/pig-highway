@@ -562,10 +562,10 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
 
     return {
       kind: 'sedan', mesh: g, lane: 0, x: 0, z: 0,
-      ownSpeed: 20 + (seed % 5) * 1.5,
+      ownSpeed: 26 + (seed % 5) * 1.5,
       halfW: size.x * 0.49, halfLen: size.z * 0.49, topY: size.y, clearanceY: 0,
       jumpable: !useSuv, nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: hz, lightColor: [1.0, 0.94, 0.82], lightIntensity: 20, wheels,
+      headlightZ: hz, lightColor: [1.0, 0.94, 0.82], lightIntensity: 24, wheels,
     };
   }
 
@@ -583,10 +583,10 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
 
     return {
       kind: 'van', mesh: g, lane: 0, x: 0, z: 0,
-      ownSpeed: 16.5 + (seed % 4) * 1.2,
+      ownSpeed: 21.5 + (seed % 4) * 1.4,
       halfW: size.x * 0.48, halfLen: size.z * 0.48, topY: size.y, clearanceY: 0,
       jumpable: false, nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: hz, lightColor: [1.0, 0.86, 0.62], lightIntensity: 24, wheels,
+      headlightZ: hz, lightColor: [1.0, 0.86, 0.62], lightIntensity: 28, wheels,
     };
   }
 
@@ -617,11 +617,11 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
 
     return {
       kind: 'semi', mesh: g, lane: 0, x: 0, z: 0,
-      ownSpeed: 14.5 + (seed % 3) * 1.2,
+      ownSpeed: 18.5 + (seed % 3) * 1.5,
       halfW: Math.min(1.32, effW * 0.44), halfLen: Math.min(5.8, effL * 0.48),
       topY: effH, clearanceY: 1.18, jumpable: false,
       nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: hz, lightColor: [1.0, 0.80, 0.48], lightIntensity: 34, wheels,
+      headlightZ: hz, lightColor: [1.0, 0.80, 0.48], lightIntensity: 40, wheels,
     };
   }
 
@@ -631,10 +631,10 @@ function buildObstacleFresh(kind: ObstacleKind, seed: number): VehicleObstacle {
     g.add(truck.root);
     return {
       kind: 'livestock', mesh: g, lane: 0, x: 0, z: 0,
-      ownSpeed: 14.0,
+      ownSpeed: 17.5,
       halfW: 1.32, halfLen: 5.2, topY: 3.7, clearanceY: 0, jumpable: false,
       nearMissed: false, underSlid: false, vaulted: false,
-      headlightZ: 4.8, lightColor: [1.0, 0.88, 0.65], lightIntensity: 28, wheels: truck.wheels,
+      headlightZ: 4.8, lightColor: [1.0, 0.88, 0.65], lightIntensity: 32, wheels: truck.wheels,
     };
   }
 
@@ -691,6 +691,7 @@ export function acquireObstacle(kind: ObstacleKind, laneX: number, z: number, se
   obs.nearMissed = false;
   obs.underSlid = false;
   obs.vaulted = false;
+  obs.mesh.rotation.set(0, 0, 0);
   obs.mesh.position.set(laneX, 0, z);
   obs.mesh.visible = true;
   return obs;

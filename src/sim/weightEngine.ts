@@ -14,7 +14,7 @@ export const START_WEIGHT_KG = 140;
 export const MIN_WEIGHT_KG = 52;
 export const WEIGHT_SPAN_KG = START_WEIGHT_KG - MIN_WEIGHT_KG; // 88 kg
 
-export const ROAD_HALF_PLAYABLE_X = 7.2; // full 4 lanes + wet shoulders!
+export const ROAD_HALF_PLAYABLE_X = 5.75; // strictly inside active 4 lanes — zero safe shoulder cheat corridor!
 export const JUMP_TIER_2_KG = 105;
 export const JUMP_TIER_3_KG = 75;
 
@@ -183,12 +183,12 @@ export function stepContinuousLateral(
   const maxX = ROAD_HALF_PLAYABLE_X - profile.standHalfW * 0.6;
   if (nextX > maxX) {
     nextX = maxX;
-    if (nextVel > 2.2) hitGuardrail = true;
-    nextVel = -nextVel * 0.28;
+    if (nextVel > 2.0) hitGuardrail = true;
+    nextVel = -Math.max(0.85, nextVel * 0.32);
   } else if (nextX < -maxX) {
     nextX = -maxX;
-    if (nextVel < -2.2) hitGuardrail = true;
-    nextVel = -nextVel * 0.28;
+    if (nextVel < -2.0) hitGuardrail = true;
+    nextVel = Math.max(0.85, -nextVel * 0.32);
   }
 
   const isSkidding = Math.abs(nextVel) > profile.lateralMaxSpeed * profile.driftSkidThreshold;

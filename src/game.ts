@@ -1,6 +1,6 @@
 /**
  * Core Game State Machine — TRUE CONTINUOUS FREE-ROAM MOTORWAY PHYSICS (`src/game.ts`).
- * NO discrete 3-lane rail snapping! Player weaves continuously across `pigX ∈ [-7.2, +7.2]`
+ * NO discrete 3-lane rail snapping! Player weaves continuously inside active lanes (`pigX ∈ [-5.75, +5.75]`)
  * using analog keyboard hold (`A/D`, `←/→`) or 1:1 mobile thumb glide (`touchTargetX`)!
  */
 import {
@@ -137,6 +137,8 @@ export class PigGameState {
 
   private spawnTimer = 0.65;
   private spawnSeed = 17;
+  private lastOpenLaneIdx = -1;
+  private waveCount = 0;
 
   best: PersistentBest = loadBest();
   private customStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } | null = null;
@@ -246,7 +248,9 @@ export class PigGameState {
     this.orbitAngle = 0;
     this.currentSpeed = 19.5;
     this.worldScrollSpeed = -19.5;
-    this.spawnTimer = 1.05;
+    this.spawnTimer = 0.65;
+    this.lastOpenLaneIdx = -1;
+    this.waveCount = 0;
   }
 
   forcePlaying(weightKg = START_WEIGHT_KG, meters = 0): void {
@@ -270,6 +274,8 @@ export class PigGameState {
     this.currentSpeed = this.physics.forwardSpeed;
     this.worldScrollSpeed = this.currentSpeed;
     this.spawnTimer = 0.25;
+    this.lastOpenLaneIdx = -1;
+    this.waveCount = 0;
   }
 
   setSteerInput(val: number): void {
@@ -522,65 +528,122 @@ export class PigGameState {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnWave(prof);
-      this.spawnTimer = (1.68 / prof.trafficIntensity) + Math.random() * 0.28;
+      // ~1.6× denser oncoming motorway flow (never leaving huge empty deserts)
+      this.spawnTimer = (1.02 / prof.trafficIntensity) + Math.random() * 0.22;
     }
 
     return dt;
   }
 
   /**
-   * Real Motorway Traffic Spawner:
-   * Semis, vans, SUVs, sedans, and occasional livestock semi-trailer.
-   * ZERO absurd frequent roadblocks/cones! (< 2.5% ultra-rare shoulder breakdown barrier only.)
+   * Dense, Fair, Rotating Motorway Traffic Spawner:
+   * - Cycles open gap lane so camping ANY single lane (center or outer ±4.8m!) gets swept.
+   * - Outer-lane vehicles and roadwork closures sweep right across `ROAD_HALF_PLAYABLE_X` (`±5.75m`).
+   * - Every wave guarantees at least 1 passable lane (never a 4-lane impossible unjumpable wall).
    */
   private spawnWave(prof: WeightPhysicsProfile): void {
-    const zBase = -118;
+    const zBase = -124;
     const rng = (): number => {
       this.spawnSeed = (this.spawnSeed * 1664525 + 1013904223) >>> 0;
       return (this.spawnSeed >>> 8) / 16777216;
     };
 
-    const lanes = [...LANE_CENTERS];
-    for (let i = lanes.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
-    }
+    const pickGapLane = (): number => {
+      let idx = Math.floor(rng() * LANE_CENTERS.length);
+      if (idx === this.lastOpenLaneIdx) {
+        idx = (idx + 1 + Math.floor(rng() * (LANE_CENTERS.length - 1))) % LANE_CENTERS.length;
+      }
+      this.lastOpenLaneIdx = idx;
+      return idx;
+    };
 
-    const jitter = () => (rng() - 0.5) * 0.52;
-    const roll = rng();
+    const jitter = () => (rng() - 0.5) * 0.34;
+    const waveType = this.waveCount++ % 5;
 
-    // 36%: Heavy semi-trailer + realistic accompanying motorway cars
-    if (roll < 0.36) {
-      this.events.onSpawn?.({ kind: 'semi', x: lanes[0] + jitter() * 0.4, z: zBase, seed: this.spawnSeed++ });
-      const extra = prof.trafficIntensity > 1.25 ? 2 : 1;
-      for (let i = 1; i <= extra; i++) {
-        const k: ObstacleKind = rng() < 0.36 ? 'van' : 'sedan';
-        this.events.onSpawn?.({ kind: k, x: lanes[i] + jitter(), z: zBase - i * 8.5, seed: this.spawnSeed++ });
+    // Pattern 0 & 3: 3-lane moving wall leaving 1 rotating gap lane (zero camping!)
+    if (waveType === 0 || waveType === 3) {
+      const gapIdx = pickGapLane();
+      for (let i = 0; i < LANE_CENTERS.length; i++) {
+        if (i === gapIdx) continue;
+        const r = rng();
+        const kind: ObstacleKind = r < 0.28 ? 'semi' : r < 0.58 ? 'van' : 'sedan';
+        const stagger = kind === 'semi' ? 0 : (i - 1.5) * 2.2 - rng() * 4.5;
+        this.events.onSpawn?.({
+          kind,
+          x: LANE_CENTERS[i] + jitter() * (kind === 'semi' ? 0.35 : 0.7),
+          z: zBase + stagger,
+          seed: this.spawnSeed++,
+        });
       }
       return;
     }
 
-    // 12%: Another livestock semi-trailer cruising the opposite flow
-    if (roll < 0.48) {
-      this.events.onSpawn?.({ kind: 'livestock', x: lanes[0] + jitter() * 0.3, z: zBase, seed: this.spawnSeed++ });
-      this.events.onSpawn?.({ kind: 'sedan', x: lanes[2] + jitter(), z: zBase - 11, seed: this.spawnSeed++ });
+    // Pattern 1: Heavy semi / livestock canyon squeeze flanking an outer edge!
+    if (waveType === 1) {
+      const gapIdx = pickGapLane();
+      const outerSides = [0, 3];
+      for (const idx of outerSides) {
+        if (idx === gapIdx) continue;
+        const bigKind: ObstacleKind = rng() < 0.35 ? 'livestock' : 'semi';
+        this.events.onSpawn?.({
+          kind: bigKind,
+          x: LANE_CENTERS[idx],
+          z: zBase - (idx === 3 ? 5.5 : 0),
+          seed: this.spawnSeed++,
+        });
+      }
+      const midIdx = rng() < 0.5 ? 1 : 2;
+      if (midIdx !== gapIdx) {
+        this.events.onSpawn?.({
+          kind: rng() < 0.45 ? 'van' : 'sedan',
+          x: LANE_CENTERS[midIdx] + jitter(),
+          z: zBase - 9.0,
+          seed: this.spawnSeed++,
+        });
+      }
       return;
     }
 
-    // < 2.5%: Ultra-rare realistic outer shoulder breakdown barrier (NEVER center-lane spam!)
-    if (roll < 0.505) {
-      const shoulderX = rng() < 0.5 ? -5.8 : 5.8;
-      this.events.onSpawn?.({ kind: 'barrier', x: shoulderX, z: zBase, seed: this.spawnSeed++ });
-      this.events.onSpawn?.({ kind: 'van', x: lanes[1] + jitter(), z: zBase - 9, seed: this.spawnSeed++ });
+    // Pattern 2: Outer-lane roadwork closure (directly kills shoulder hugging!) + fast oncoming traffic
+    if (waveType === 2) {
+      const closeLeft = rng() < 0.5;
+      const closedIdx = closeLeft ? 0 : 3;
+      const closedX = LANE_CENTERS[closedIdx];
+      this.events.onSpawn?.({ kind: 'barrier', x: closedX, z: zBase, seed: this.spawnSeed++ });
+      this.events.onSpawn?.({ kind: 'cones', x: closedX, z: zBase + 10.5, seed: this.spawnSeed++ });
+      const innerBlockIdx = closeLeft ? 1 : 2;
+      this.events.onSpawn?.({
+        kind: rng() < 0.5 ? 'semi' : 'van',
+        x: LANE_CENTERS[innerBlockIdx] + jitter() * 0.4,
+        z: zBase - 8.5,
+        seed: this.spawnSeed++,
+      });
+      if (prof.trafficIntensity > 1.15) {
+        const oppIdx = closeLeft ? 3 : 0;
+        this.events.onSpawn?.({
+          kind: 'sedan',
+          x: LANE_CENTERS[oppIdx] + jitter() * 0.5,
+          z: zBase - 4.0,
+          seed: this.spawnSeed++,
+        });
+      }
+      this.lastOpenLaneIdx = closeLeft ? 2 : 1;
       return;
     }
 
-    // ~50%: Pure real motorway traffic pack (sedans, SUVs, delivery vans!)
-    const blockCount = prof.trafficIntensity > 1.32 ? 3 : 2;
-    for (let i = 0; i < blockCount; i++) {
-      const p = rng();
-      const kind: ObstacleKind = p < 0.64 ? 'sedan' : 'van';
-      this.events.onSpawn?.({ kind, x: lanes[i] + jitter(), z: zBase - i * 7.5, seed: this.spawnSeed + i });
+    // Pattern 4: High-speed sedan/van convoy pack filling 3 lanes staggered!
+    const gapIdx = pickGapLane();
+    const order = [0, 1, 2, 3].filter((i) => i !== gapIdx);
+    const keepCount = prof.trafficIntensity > 1.2 ? 3 : 2;
+    for (let k = 0; k < keepCount; k++) {
+      const idx = order[k];
+      const kind: ObstacleKind = rng() < 0.32 ? 'van' : 'sedan';
+      this.events.onSpawn?.({
+        kind,
+        x: LANE_CENTERS[idx] + jitter(),
+        z: zBase - k * 6.0,
+        seed: this.spawnSeed + k,
+      });
     }
   }
 }

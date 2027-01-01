@@ -964,20 +964,24 @@ window.visualViewport?.addEventListener('resize', handleViewportResize);
 function computeAdaptiveFov(baseFovDeg: number): number {
   const aspect = Math.max(0.42, camera.aspect);
   if (aspect >= 1.0) return baseFovDeg;
-  const minHFovRad = (66 * Math.PI) / 180;
+  const minHFovRad = (72 * Math.PI) / 180;
   const neededVFovDeg = ((2 * Math.atan(Math.tan(minHFovRad / 2) / aspect)) * 180) / Math.PI;
-  return Math.min(86, Math.max(baseFovDeg, neededVFovDeg));
+  return Math.min(94, Math.max(baseFovDeg, neededVFovDeg));
 }
 
-// REAL 3D Vehicle Collision Zones (separate semi wheel-pairs vs open under-chassis slide tunnel!)
+let passGustShake = 0;
+let underShadowDim = 0;
+
+// REAL 3D Vehicle Collision Zones + aerodynamic slipstream gust & shadow blackout!
 function updateTraffic(dt: number): void {
   const scrollSpeed = game.worldScrollSpeed;
   const prof = game.physics;
+  let maxShadowDim = 0;
 
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const o = obstacles[i];
     if (game.phase === 'title') {
-      const speed = Math.max(18, o.ownSpeed + 6);
+      const speed = Math.max(22, o.ownSpeed + 6);
       o.z -= speed * dt;
       if (o.z < -22) {
         o.z = 98 + (Math.abs(o.x) * 4.5);
@@ -1012,6 +1016,24 @@ function updateTraffic(dt: number): void {
     const pigHeight = game.slideBlend > 0.35 ? prof.slideHeight : prof.standHeight;
     const dx = Math.abs(game.pigX - o.x);
     const dz = Math.abs(game.pigZ - o.z);
+
+    // Aerodynamic slipstream gust & looming shadow blackout when heavy oncoming vehicles roar past!
+    if (o.ownSpeed > 0 && dz < o.halfLen + 5.0 && dx < o.halfW + pigHalfW + 1.45) {
+      const prox = Math.max(0, 1 - Math.max(0, dx - o.halfW) / 1.65);
+      const zProx = Math.max(0, 1 - dz / (o.halfLen + 5.0));
+      const gustPower = o.kind === 'semi' || o.kind === 'livestock' ? 1.0 : o.kind === 'van' ? 0.65 : 0.42;
+      const gust = prox * zProx * gustPower;
+      if (gust > 0.08) {
+        passGustShake = Math.max(passGustShake, gust * 0.55);
+        // Gentle real aerodynamic tug sideways away from flank (noticeable without feeling unfair)
+        const awayDir = game.pigX >= o.x ? 1 : -1;
+        game.latVel += awayDir * gust * (1.2 + prof.fatness * 0.8) * dt * 6.0;
+        if (o.kind === 'semi' || o.kind === 'livestock') {
+          maxShadowDim = Math.max(maxShadowDim, prox * zProx * 0.72);
+        }
+      }
+    }
+
     const inZ = dz < o.halfLen + 0.30;
     const inX = dx < o.halfW + pigHalfW - 0.12;
 
@@ -1045,6 +1067,11 @@ function updateTraffic(dt: number): void {
       game.registerCloseCall('close', game.pigX, game.pigY);
     }
   }
+
+  underShadowDim += (maxShadowDim - underShadowDim) * Math.min(1, dt * 14);
+  passGustShake = Math.max(0, passGustShake - dt * 2.8);
+  const baseKey = activeStyle === 'comic' ? activeWeather.comic.keyIntensity : activeWeather.keyIntensity;
+  sunsetKey.intensity = baseKey * (1 - underShadowDim);
 }
 
 function updateRoadLights(): void {
@@ -1141,9 +1168,12 @@ function updateCamera(dt: number): void {
       pig.fpvRig.visible = true;
       pig.root.visible = false;
     }
-    camera.position.set(game.pigX + shakeX * 0.5, game.pigY + 0.92 - game.slideBlend * 0.42 + shakeY * 0.5, -0.35);
-    camera.lookAt(game.pigX * 0.72, 0.78 - game.slideBlend * 0.22, -24);
-    camera.fov += (computeAdaptiveFov(66 + game.physics.leanness * 14 + fovPunch) - camera.fov) * Math.min(1, dt * 8);
+    const gustX = (Math.random() - 0.5) * passGustShake * 0.14;
+    const gustY = (Math.random() - 0.5) * passGustShake * 0.10;
+    camera.position.set(game.pigX + shakeX * 0.5 + gustX, game.pigY + 0.62 - game.slideBlend * 0.28 + shakeY * 0.5 + gustY, -0.35);
+    camera.lookAt(game.pigX * 0.88, 0.72 - game.slideBlend * 0.16, -28);
+    camera.rotation.z += Math.max(-0.08, Math.min(0.08, -game.latVel * 0.008));
+    camera.fov += (computeAdaptiveFov(78 + game.physics.leanness * 14 + fovPunch) - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();
     return;
   }
@@ -1152,26 +1182,32 @@ function updateCamera(dt: number): void {
     pig.fpvRig.visible = false;
     pig.root.visible = true;
   }
-  camera.fov += (computeAdaptiveFov(60 + game.physics.leanness * 13 + fovPunch) - camera.fov) * Math.min(1, dt * 7);
+  const baseSpeedFov = 70 + game.physics.leanness * 14 + fovPunch + passGustShake * 2.6;
+  camera.fov += (computeAdaptiveFov(baseSpeedFov) - camera.fov) * Math.min(1, dt * 7);
   camera.updateProjectionMatrix();
 
   if (game.phase === 'gameover') {
     camPosTarget.set(game.pigX + Math.sin(t * 0.6) * 2.0 + 2.4, 2.85, isPortrait ? 7.6 : 5.8);
     camLookTarget.set(game.pigX, 0.65, -2.5);
   } else {
+    // Low-slung behind-the-pig dread cam: pig anchored center-lower frame, ears & oncoming bumper clearly readable!
     camPosTarget.set(
-      game.pigX * (isPortrait ? 0.62 : 0.80),
-      (isPortrait ? 2.55 : 2.10) - game.slideBlend * 0.30 + game.pigY * 0.26,
-      (isPortrait ? 6.0 : 4.55) - game.physics.leanness * 0.30,
+      game.pigX * (isPortrait ? 0.90 : 0.94),
+      (isPortrait ? 1.56 : 1.32) - game.slideBlend * 0.28 + game.pigY * 0.24,
+      (isPortrait ? 4.20 : 3.28) - game.physics.leanness * 0.24,
     );
-    camLookTarget.set(game.pigX * 0.52, 0.98 + game.pigY * 0.22, -16.5);
+    camLookTarget.set(game.pigX * (isPortrait ? 0.84 : 0.90), 1.08 + game.pigY * 0.20, -28.0);
   }
 
-  camera.position.lerp(camPosTarget, Math.min(1, dt * 9));
-  camera.position.x += shakeX;
-  camera.position.y += shakeY;
-  camLookCur.lerp(camLookTarget, Math.min(1, dt * 11));
+  const speedJitter = game.phase === 'playing' ? (0.010 + game.physics.leanness * 0.014 + passGustShake * 0.08) : 0;
+  camera.position.lerp(camPosTarget, Math.min(1, dt * 10));
+  camera.position.x += shakeX + (Math.random() - 0.5) * speedJitter;
+  camera.position.y += shakeY + (Math.random() - 0.5) * speedJitter * 0.7;
+  camLookCur.lerp(camLookTarget, Math.min(1, dt * 12));
   camera.lookAt(camLookCur);
+  if (game.phase === 'playing') {
+    camera.rotation.z += Math.max(-0.075, Math.min(0.075, -game.latVel * 0.0068));
+  }
 }
 
 function updateHUD(dt: number): void {
@@ -1428,13 +1464,14 @@ window.setTimeout(initPostProcessingAsync, 0);
     game.slideTimer = slide ? 0.8 : 0;
     game.slideBlend = slide ? 1 : 0;
     clearAllObstacles();
-    // Real motorway traffic pack: semi, sedan, van, SUV (NO roadblock/cone spam!)
-    const o1 = acquireObstacle('semi', -1.55, -17, 2);
-    const o2 = acquireObstacle('sedan', 1.85, -12, 1);
-    const o3 = acquireObstacle('van', -4.9, -26, 3);
-    const o4 = acquireObstacle('sedan', 5.0, -21, 4);
-    obstacles.push(o1, o2, o3, o4);
-    scene.add(o1.mesh, o2.mesh, o3.mesh, o4.mesh);
+    // Dense looming motorway pack: twin towering semis + flanking van/sedans filling horizon!
+    const o1 = acquireObstacle('semi', -1.6, -21, 2);
+    const o2 = acquireObstacle('sedan', 1.6, -16, 1);
+    const o3 = acquireObstacle('van', -4.8, -26, 3);
+    const o4 = acquireObstacle('semi', 4.8, -29, 4);
+    const o5 = acquireObstacle('sedan', -1.6, -38, 5);
+    obstacles.push(o1, o2, o3, o4, o5);
+    scene.add(o1.mesh, o2.mesh, o3.mesh, o4.mesh, o5.mesh);
     syncBodyStateClass();
     if (closeCount > 0) {
       showCallout('UNDER IT +10  -4.6KG');

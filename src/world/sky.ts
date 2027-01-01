@@ -153,13 +153,15 @@ export class TwilightSky {
           float thick = smoothstep(lowEdge + 0.04, highEdge + 0.18, n);
           float edgeLit = clamp((n - nEdge) * 5.0 + 0.5, 0.0, 1.0);
 
-          vec3 cloudCol = mix(uCloudLit, uCloudDark, thick) * mix(0.72, 1.32, edgeLit) * mix(0.65, 1.15, west);
-          cloudCol = mix(cloudCol, clearSky * 0.55, exp(-h * 14.0) * 0.48);
-          cloudCol += vec3(0.58, 0.72, 1.0) * uLightning * (0.35 + 0.65 * edgeLit);
+          vec3 cloudCol = mix(uCloudLit, uCloudDark, thick) * mix(0.68, 1.24, edgeLit) * mix(0.55, 1.12, west);
+          float stormCap = smoothstep(0.82, 0.96, uCloudCoverage);
+          cloudCol *= mix(1.0, mix(0.55, 0.24, smoothstep(0.06, 0.42, h)), stormCap);
+          cloudCol = mix(cloudCol, clearSky * 0.45, exp(-h * 14.0) * 0.42);
+          cloudCol += vec3(0.58, 0.72, 1.0) * uLightning * (0.45 + 0.85 * edgeLit);
 
-          vec3 col = mix(clearSky, cloudCol, cov * mix(0.95, 0.68, exp(-h * 9.0)));
-          col += uTownHaze * exp(-h * 7.8) * 0.72;
-          col += vec3(0.28, 0.38, 0.58) * uLightning * 0.32;
+          vec3 col = mix(clearSky, cloudCol, cov * mix(0.96, 0.72, exp(-h * 9.0)));
+          col += uTownHaze * exp(-h * 9.0) * mix(0.65, 0.14, stormCap);
+          col += vec3(0.28, 0.38, 0.58) * uLightning * 0.38;
 
           if (d.y < 0.0) {
             col = mix(col, uHorizon * 0.18, smoothstep(0.0, -0.14, d.y));

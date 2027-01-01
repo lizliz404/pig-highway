@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MIN_WEIGHT_KG,
+  ROAD_HALF_PLAYABLE_X,
   START_WEIGHT_KG,
   canClearObstacle,
   canFitThroughGap,
@@ -85,4 +86,22 @@ test('real weather physics modifiers: storm puddle drag, sunny 1.35x burn, fog 1
   assert.equal(sunny.burnRateMult, 1.35, 'sunny heat gives 1.35x burn buff');
   assert.equal(fog.closeCallBonusMult, 1.5, 'fog low visibility gives 1.5x close-call bonus');
   assert.equal(samplePuddleFactor(0, 100, sunny.wetness, sunny.puddleThreshold), 0);
+});
+
+test('zero far-left/right safe-zone corridor: outer-lane traffic always sweeps playable edges', () => {
+  const outerLaneCenter = 4.8;
+  const worstCaseInwardJitter = 0.17; // matches spawnWave jitter() half-span
+  const vehicleHalfWidths = { sedan: 0.88, van: 0.98, semi: 1.25 };
+  for (const kg of [140, 105, 75, 52]) {
+    const prof = evaluateWeightPhysics(kg, 0);
+    const maxEdgeX = ROAD_HALF_PLAYABLE_X - prof.standHalfW * 0.6;
+    const dx = Math.abs(maxEdgeX - (outerLaneCenter - worstCaseInwardJitter));
+    for (const [kind, halfW] of Object.entries(vehicleHalfWidths)) {
+      const hitThreshold = halfW + prof.standHalfW - 0.12;
+      assert.ok(
+        dx < hitThreshold,
+        `Safe-zone leak at ${kg}kg vs ${kind}: edge=${maxEdgeX.toFixed(2)}m dx=${dx.toFixed(2)}m >= hit=${hitThreshold.toFixed(2)}m`,
+      );
+    }
+  }
 });
