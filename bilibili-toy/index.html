@@ -161,6 +161,30 @@
            6px  6px 0 #110c1c;
       }
 
+      .title-hook {
+        display: inline-block;
+        padding: 4px 14px;
+        margin-top: 2px;
+        border-radius: 4px;
+        background: var(--sign-yellow);
+        color: #110c1c;
+        border: 2.5px solid #110c1c;
+        box-shadow: 3px 3px 0 #110c1c;
+        font-family: var(--font-mono);
+        font-weight: 800;
+        font-size: clamp(11px, 1.55vw, 13.5px);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        transform: skewX(-7deg);
+      }
+      body[data-style="real"] .title-hook {
+        background: rgba(9, 84, 54, 0.92);
+        color: var(--ink);
+        border: 2px solid var(--sign-border);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+        transform: none;
+      }
+
       .title-cta-stack {
         display: flex;
         flex-direction: column;
@@ -801,10 +825,11 @@
     <div id="callout">CLOSE +5</div>
     <div id="flash"></div>
 
-    <!-- Kinetic Title wordmark + single tempting CTA (zero manual-wall clutter) -->
+    <!-- Kinetic Title wordmark + high-CTR hook + single tempting CTA -->
     <div id="title-overlay">
       <div class="title-brand">
-        <div class="title-wordmark">HIGHWAY PIG</div>
+        <div class="title-wordmark" id="title-wordmark">HIGHWAY PIG</div>
+        <div class="title-hook" id="title-hook">140 KG → 52 KG · SLIDE UNDER SEMIS</div>
       </div>
       <div class="title-cta-stack">
         <button class="plate-btn" id="btn-start" type="button">

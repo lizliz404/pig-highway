@@ -101,6 +101,9 @@ function dismissBootLoader(): void {
 }
 
 const app = document.getElementById('app')!;
+const titleWordmark = document.getElementById('title-wordmark');
+const titleHook = document.getElementById('title-hook');
+const bootWordmark = document.querySelector('.boot-wordmark');
 const titleOverlay = document.getElementById('title-overlay')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnRetry = document.getElementById('btn-retry')!;
@@ -275,7 +278,7 @@ function triggerImpact(strength: number, durationSec = 0.17, stampWord?: string)
   }
 }
 
-let firstPerson = true;
+let firstPerson = false;
 let lightningTimer = 4.5;
 let lightningFlash = 0;
 let settingsSheet: SettingsSheetController | null = null;
@@ -552,8 +555,13 @@ const safeStorage: ShellSettingsStorage = {
   },
 };
 
+const defaultShellLang: ShellLang =
+  (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh')
+    ? 'zh-CN'
+    : 'en';
+
 const settingsModel = createSettingsModel(
-  { sfxEnabled: !audio.isMuted(), lang: 'en' },
+  { sfxEnabled: !audio.isMuted(), lang: defaultShellLang },
   { storage: safeStorage, storageKey: 'pig-highway:shell-settings-v1' },
 );
 if (!settingsModel.getState().sfxEnabled && !audio.isMuted()) audio.toggleMute();
@@ -562,8 +570,17 @@ function applyLangToShell(lang: ShellLang): void {
   const zh = lang === 'zh-CN';
   document.documentElement.lang = lang;
   btnTopAction.setAttribute('aria-label', zh ? '设置' : 'Settings');
+  if (titleWordmark) titleWordmark.textContent = zh ? '掉猪高速路' : 'HIGHWAY PIG';
+  if (bootWordmark) bootWordmark.textContent = zh ? '掉猪高速路' : 'HIGHWAY PIG';
+  if (titleHook) {
+    titleHook.textContent = zh
+      ? '140斤 → 52斤 · 逆行狂飙钻车底'
+      : '140 KG → 52 KG · SLIDE UNDER SEMIS';
+  }
   const startSpan = btnStart.querySelector('span');
   if (startSpan) startSpan.textContent = zh ? '开跑' : 'PLAY';
+  btnRetry.textContent = zh ? '再跑一局' : 'DROP AGAIN';
+  btnGoTitle.textContent = zh ? '返回标题' : 'TITLE';
 }
 
 settingsSheet = mountSettingsSheet({
@@ -1125,15 +1142,15 @@ function updateCamera(dt: number): void {
   const isPortrait = camera.aspect < 0.85;
 
   if (game.phase === 'title') {
-    // Dynamic 3/4 hero chase shot: towering livestock semi right, hero pig peeking at us,
+    // Dynamic 3/4 hero chase shot: towering livestock semi right, bandana pig peeking right at us,
     // oncoming traffic headlights blazing past on the left, wide-open dusk sky above!
-    const pullZ = isPortrait ? -5.8 : -2.4;
-    const pullX = isPortrait ? 0.65 : 1.55;
-    const pullY = isPortrait ? 2.65 : 2.38;
+    const pullZ = isPortrait ? -4.5 : -1.85;
+    const pullX = isPortrait ? 0.55 : 1.42;
+    const pullY = isPortrait ? 2.48 : 2.26;
     const breatheX = Math.sin(t * 0.55) * 0.22;
     const breatheY = Math.sin(t * 0.92) * 0.06;
     camPosTarget.set(pullX + breatheX, pullY + breatheY, pullZ);
-    camLookTarget.set(isPortrait ? -1.45 : -1.15, isPortrait ? 2.25 : 2.08, 10.5);
+    camLookTarget.set(isPortrait ? -1.55 : -1.25, isPortrait ? 2.22 : 2.10, 10.2);
     camera.fov += (computeAdaptiveFov(isPortrait ? 58 : 54) - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
     camera.position.lerp(camPosTarget, Math.min(1, dt * 6));
@@ -1148,36 +1165,54 @@ function updateCamera(dt: number): void {
 
   if (game.phase === 'intro_drop') {
     const theta = game.orbitAngle;
-    const radius = (isPortrait ? 6.4 : 4.9) + Math.sin(theta) * 1.1;
-    orbitPosScratch.set(game.pigX + Math.sin(theta) * radius, 2.35 + Math.sin(theta) * 0.42, game.pigZ - Math.cos(theta) * radius);
-    orbitLookScratch.set(game.pigX * 0.55, game.pigY * 0.35 + 1.05 + (1 - Math.sin(theta * 0.5)) * 0.5, game.pigZ + Math.cos(theta) * 16.0);
-    const b = Math.max(0, Math.min(1, game.introTime / 0.62));
+    const orbitProgress = Math.max(0, Math.min(1, theta / Math.PI));
+    const endZ = isPortrait ? 2.45 : 1.85;
+    const endY = isPortrait ? 0.96 : 0.78;
+    const endXOff = isPortrait ? 0.18 : 0.24;
+    const radius = (isPortrait ? 5.6 : 4.4) * (1 - orbitProgress * 0.56) + endZ * orbitProgress * 0.56;
+    const archY = (2.25 + Math.sin(theta) * 0.45) * (1 - orbitProgress * orbitProgress) + endY * (orbitProgress * orbitProgress);
+    orbitPosScratch.set(
+      game.pigX + Math.sin(theta) * radius + endXOff * orbitProgress,
+      archY,
+      game.pigZ - Math.cos(theta) * radius,
+    );
+    orbitLookScratch.set(
+      game.pigX * (0.55 + orbitProgress * 0.39),
+      (game.pigY * 0.35 + 1.05) * (1 - orbitProgress) + (0.74 + game.pigY * 0.22) * orbitProgress,
+      game.pigZ + Math.cos(theta) * 24.0,
+    );
+    const b = Math.max(0, Math.min(1, game.introTime / 0.48));
     const blend = b * b * (3 - 2 * b);
     camera.position.lerpVectors(introCamStartPos, orbitPosScratch, blend);
     camera.position.x += shakeX;
     camera.position.y += shakeY;
     camLookCur.lerpVectors(introCamStartLook, orbitLookScratch, blend);
-    camera.fov += (computeAdaptiveFov(62) - camera.fov) * Math.min(1, dt * 5);
+    const targetIntroFov = 60 + orbitProgress * 16;
+    camera.fov += (computeAdaptiveFov(targetIntroFov) - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
     camera.lookAt(camLookCur);
+    if (pig) {
+      pig.fpvRig.visible = false;
+      pig.root.visible = true;
+    }
     return;
   }
 
   if (firstPerson && game.phase === 'playing') {
     if (pig) {
       pig.fpvRig.visible = true;
-      // Keep 1P snout cleanly nestled along bottom screen edge (~12% height) across portrait & desktop!
-      const rigScale = isPortrait ? 0.56 : 1.0;
+      // Keep 1P snout + floppy ears cleanly nestled along bottom screen edge across portrait & desktop!
+      const rigScale = isPortrait ? 0.68 : 1.0;
       pig.fpvRig.scale.setScalar(rigScale);
-      pig.fpvRig.position.z = isPortrait ? -0.10 : 0.0;
+      pig.fpvRig.position.z = isPortrait ? -0.06 : 0.0;
       pig.root.visible = false;
     }
     const gustX = (Math.random() - 0.5) * passGustShake * 0.12;
     const gustY = (Math.random() - 0.5) * passGustShake * 0.08;
-    // True pig-snout / wrongwaychicken beak-height POV (`0.38m` standing, `0.20m` sliding, `FOV 80°–94°`!)
+    // True pig-snout POV (`0.42m` standing, `0.22m` sliding, `FOV 80°–94°`!)
     camera.position.set(
       game.pigX + shakeX * 0.45 + gustX,
-      game.pigY + 0.38 - game.slideBlend * 0.18 + shakeY * 0.45 + gustY,
+      game.pigY + 0.42 - game.slideBlend * 0.20 + shakeY * 0.45 + gustY,
       0.0,
     );
     camera.lookAt(game.pigX * 0.96, 0.58 + game.pigY * 0.15 - game.slideBlend * 0.14, -28);
@@ -1191,7 +1226,7 @@ function updateCamera(dt: number): void {
     pig.fpvRig.visible = false;
     pig.root.visible = true;
   }
-  const baseSpeedFov = 74 + game.physics.leanness * 14 + fovPunch + passGustShake * 2.6;
+  const baseSpeedFov = 76 + game.physics.leanness * 12 + fovPunch + passGustShake * 2.4;
   camera.fov += (computeAdaptiveFov(baseSpeedFov) - camera.fov) * Math.min(1, dt * 7);
   camera.updateProjectionMatrix();
 
@@ -1199,13 +1234,14 @@ function updateCamera(dt: number): void {
     camPosTarget.set(game.pigX + Math.sin(t * 0.6) * 2.0 + 2.4, 2.85, isPortrait ? 7.6 : 5.8);
     camLookTarget.set(game.pigX, 0.65, -2.5);
   } else {
-    // Tight close over-the-shoulder 3P (V / Settings): slight +0.34m off-center & +1.24m height reveals real pig flank, spine, ear & trotters!
+    // Visceral, tight, low-angle over-shoulder 3P chase cam (z≈+1.95m, y≈0.98m, FOV≈76°)!
+    // Player sees the 140→52 kg red-bandana pig (full body + ears + headband) skidding through oncoming motorway traffic from frame 1!
     camPosTarget.set(
-      game.pigX * (isPortrait ? 0.92 : 0.96) + (isPortrait ? 0.22 : 0.34),
-      (isPortrait ? 1.42 : 1.24) - game.slideBlend * 0.24 + game.pigY * 0.24,
-      (isPortrait ? 2.75 : 2.08) - game.physics.leanness * 0.16,
+      game.pigX * (isPortrait ? 0.92 : 0.96) + (isPortrait ? 0.22 : 0.30),
+      (isPortrait ? 1.14 : 0.98) - game.slideBlend * 0.24 + game.pigY * 0.28,
+      (isPortrait ? 2.55 : 1.95) - game.physics.leanness * 0.14,
     );
-    camLookTarget.set(game.pigX * 0.94, 0.88 + game.pigY * 0.20, -24.0);
+    camLookTarget.set(game.pigX * 0.94, (isPortrait ? 0.84 : 0.80) + game.pigY * 0.22, -26.0);
   }
 
   const speedJitter = game.phase === 'playing' ? (0.010 + game.physics.leanness * 0.014 + passGustShake * 0.08) : 0;
@@ -1439,7 +1475,12 @@ window.setTimeout(initPostProcessingAsync, 0);
     assetsReady,
     bootDismissed,
     composerReady: Boolean(composer),
+    cameraMode: firstPerson ? '1p' : '3p',
+    pigVisible: Boolean(pig && (pig.root.visible || (pig.fpvRig.visible && pig.fpvRig.children.length > 0))),
   }),
+  setCameraMode: (fpv: boolean) => {
+    setCameraMode(fpv);
+  },
   setStyle: (style: ArtStyle) => {
     setArtStyle(style, false, false);
   },

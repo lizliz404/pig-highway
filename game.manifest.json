@@ -36,6 +36,12 @@
       "packScript": "pack:toy",
       "disableExternalShare": true,
       "stripJunk": ["card-pig-highway.webp"]
+    },
+    "douyin": {
+      "enabled": true,
+      "dir": "douyin-xiaozhan",
+      "verifyScript": "verify:douyin",
+      "packScript": "pack:douyin"
     }
   },
   "hub": {

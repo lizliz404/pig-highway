@@ -1,13 +1,13 @@
 {
   "_meta": {
-    "title": "Highway Pig",
-    "desc": "Tumble off a livestock truck at 140 kg and sprint into oncoming highway traffic, shedding weight to 52 kg!",
-    "hint": "Slide to steer, jump & duck",
+    "title": "Highway Pig: 140kg Wrong-Way Run",
+    "desc": "Fall off a livestock semi at 140 kg! Slide under 18-wheelers in storm traffic and burn down to 52 kg!",
+    "hint": "Drag to steer · Swipe up to jump · Down to slide under semis",
     "tags": ["Runner", "3D", "Action"],
     "howto": [
-      "Drag left/right or press A/D to weave freely across lanes",
-      "Swipe up or press Space to jump over barriers",
-      "Swipe down or hold S to belly-slide under semis"
+      "Drag left/right or hold A/D to weave freely across 4 motorway lanes",
+      "Swipe up or press Space to hurdle cones, barriers, and sedans",
+      "Swipe down or hold S to belly-slide right under oncoming 18-wheelers"
     ]
   },
   "ui": {

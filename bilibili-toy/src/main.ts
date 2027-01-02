@@ -1,6 +1,8 @@
 import { createToyBridge } from '../toy-kit/runtime';
 import { setPigFeedHost } from '../../src/hostBridge';
 
+document.documentElement.lang = 'zh-CN';
+
 const BEST_KEY = 'pig_highway_best_v1';
 const RANK_ID = 1;
 

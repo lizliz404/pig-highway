@@ -54,6 +54,8 @@ export class HighwayRoadside {
   private readonly comicVergeMats: ShaderMaterial[] = [];
   private readonly comicHillNearMats: ShaderMaterial[] = [];
   private readonly comicHillFarMats: ShaderMaterial[] = [];
+  private readonly realHillNearMats: MeshStandardMaterial[] = [];
+  private readonly realHillFarMats: MeshStandardMaterial[] = [];
   private readonly townLightsGroup = new Group();
   private readonly concreteMat: MeshStandardMaterial;
   private readonly bridgeConcreteMat: MeshStandardMaterial;
@@ -213,10 +215,10 @@ export class HighwayRoadside {
     }
 
     // Gritty Concrete Motorway Overpass Bridges spanning high overhead!
-    // Initialized so neither bridge parks directly above the Title camera lens.
+    // Placed well clear of the Title camera lens (z = -2.4) so the opening dusk sky stays wide open!
     for (let i = 0; i < 2; i++) {
       const b = new Group();
-      b.position.z = 84 - i * 148;
+      b.position.z = 114 - i * 210;
       const deck = new Mesh(new BoxGeometry(GUARDRAIL_X * 2 + 34, 1.8, 9.5), bridgeConcreteMat);
       deck.position.set(0, 9.8, 0);
       const lipL = new Mesh(new BoxGeometry(GUARDRAIL_X * 2 + 34, 0.85, 0.42), concreteMat);
@@ -272,44 +274,61 @@ export class HighwayRoadside {
     });
 
     // Organic layered distant horizon treeline & rolling ridge silhouettes (both +Z Title & -Z Play!)
-    // ZERO ConeGeometry triangles!
-    const buildRidgeRibbon = (zCenter: number, xOffset: number, depthLen: number, maxH: number, seed: number, colorHex: number): Mesh => {
+    // ZERO ConeGeometry triangles & ZERO pure-black cliff cutouts!
+    const buildRidgeRibbon = (
+      zCenter: number,
+      xOffset: number,
+      depthLen: number,
+      maxH: number,
+      seed: number,
+      colorHex: number,
+      emissiveHex: number,
+    ): { mesh: Mesh; mat: MeshStandardMaterial } => {
       const shape = new Shape();
-      shape.moveTo(0, -1);
-      const steps = 64;
+      shape.moveTo(0, -1.5);
+      const steps = 84;
       for (let i = 0; i <= steps; i++) {
         const u = i / steps;
         const x = u * depthLen;
-        const canopy =
-          Math.sin(u * Math.PI * 6.0 + seed) * 0.32 +
-          Math.sin(u * Math.PI * 15.0 + seed * 1.7) * 0.18 +
-          Math.sin(u * Math.PI * 33.0 + seed * 2.9) * 0.10 +
-          Math.cos(u * Math.PI * 4.0 + seed * 0.5) * 0.25;
-        const h = Math.max(1.8, maxH * (0.58 + canopy * 0.45));
+        // Smooth cosine end-taper prevents harsh vertical cliff walls at the horizon edges
+        const endFade = Math.min(1, Math.sin(u * Math.PI) * 3.8);
+        const ridge =
+          Math.sin(u * Math.PI * 4.0 + seed) * 0.34 +
+          Math.sin(u * Math.PI * 9.0 + seed * 1.6) * 0.16 +
+          Math.cos(u * Math.PI * 2.5 + seed * 0.6) * 0.24;
+        const h = Math.max(0.8, maxH * (0.48 + ridge * 0.38) * endFade);
         shape.lineTo(x, h);
       }
-      shape.lineTo(depthLen, -1);
+      shape.lineTo(depthLen, -1.5);
       shape.closePath();
 
       const geo = new ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: false });
       geo.rotateY(Math.PI / 2); // stretch along Z axis!
-      const mat = new MeshStandardMaterial({ color: colorHex, roughness: 0.98, metalness: 0.0 });
+      const mat = new MeshStandardMaterial({
+        color: colorHex,
+        emissive: emissiveHex,
+        emissiveIntensity: 0.24,
+        roughness: 0.96,
+        metalness: 0.0,
+      });
       const mesh = new Mesh(geo, mat);
       mesh.position.set(xOffset, 0, zCenter + depthLen * 0.5);
-      return mesh;
+      return { mesh, mat };
     };
 
     for (const side of [-1, 1]) {
-      // Near organic treeline silhouette (spans both behind Title truck +Z and far down Play -Z!)
-      const near = buildRidgeRibbon(0, side * (GUARDRAIL_X + 18), 460, 12.5, side === 1 ? 1.3 : 4.2, 0x0e1318);
-      scene.add(near);
-      const nt = registerStyleMesh(near, { outline: true, outlineThickness: 0.08, outlineMaxThickness: 0.25, outlineFadeDist: 280, halftoneBoost: 0.55, specIntensity: 0.0 });
+      // Near organic rolling ridge (spans both behind Title truck +Z and far down Play -Z!)
+      const near = buildRidgeRibbon(0, side * (GUARDRAIL_X + 20), 460, 10.5, side === 1 ? 1.3 : 4.2, 0x1b2434, 0x0f1624);
+      scene.add(near.mesh);
+      this.realHillNearMats.push(near.mat);
+      const nt = registerStyleMesh(near.mesh, { outline: false, halftoneBoost: 0.42, specIntensity: 0.0 });
       if (nt) this.comicHillNearMats.push(nt);
 
-      // Distant taller mountain/hill ridge layer for rich depth parallax
-      const far = buildRidgeRibbon(0, side * (GUARDRAIL_X + 46), 480, 26.0, side === 1 ? 2.7 : 5.9, 0x131922);
-      scene.add(far);
-      const ft = registerStyleMesh(far, { outline: false, halftoneBoost: 0.35, specIntensity: 0.0 });
+      // Distant atmospheric mountain ridge layer for rich depth parallax
+      const far = buildRidgeRibbon(0, side * (GUARDRAIL_X + 52), 480, 22.0, side === 1 ? 2.7 : 5.9, 0x26344a, 0x182336);
+      scene.add(far.mesh);
+      this.realHillFarMats.push(far.mat);
+      const ft = registerStyleMesh(far.mesh, { outline: false, halftoneBoost: 0.28, specIntensity: 0.0 });
       if (ft) this.comicHillFarMats.push(ft);
     }
 
@@ -343,6 +362,21 @@ export class HighwayRoadside {
     for (const m of this.comicVergeMats) m.uniforms.uBaseColor.value.setHex(comic.vergeColor);
     for (const m of this.comicHillNearMats) m.uniforms.uBaseColor.value.setHex(comic.hillNearColor);
     for (const m of this.comicHillFarMats) m.uniforms.uBaseColor.value.setHex(comic.hillFarColor);
+
+    // Keep REAL mode ridges atmospherically tinted instead of pure-black triangle cutouts
+    const realPalette =
+      weatherId === 'sunny' ? { near: 0x3b634e, nearE: 0x1d3528, far: 0x5c84a3, farE: 0x2c4864 }
+      : weatherId === 'fog' ? { near: 0x5c6872, nearE: 0x353f46, far: 0x7a858c, farE: 0x4c565c }
+      : weatherId === 'storm' ? { near: 0x121d2d, nearE: 0x0a1320, far: 0x1b2b42, farE: 0x111d2e }
+      : { near: 0x1e2538, nearE: 0x151829, far: 0x2d334c, farE: 0x241d32 };
+    for (const m of this.realHillNearMats) {
+      m.color.setHex(realPalette.near);
+      m.emissive.setHex(realPalette.nearE);
+    }
+    for (const m of this.realHillFarMats) {
+      m.color.setHex(realPalette.far);
+      m.emissive.setHex(realPalette.farE);
+    }
   }
 
   update(dt: number, speed: number): void {
@@ -365,11 +399,11 @@ export class HighwayRoadside {
       else if (g.position.z < 32 - gSpan) g.position.z += gSpan;
     }
 
-    const bSpan = 288;
+    const bSpan = 340;
     for (const b of this.bridgeGroups) {
       b.position.z += dz;
-      if (b.position.z > 42) b.position.z -= bSpan;
-      else if (b.position.z < 42 - bSpan) b.position.z += bSpan;
+      if (b.position.z > 130) b.position.z -= bSpan;
+      else if (b.position.z < 130 - bSpan) b.position.z += bSpan;
     }
 
     const bbSpan = BILLBOARD_SPACING * this.billboardGroups.length;

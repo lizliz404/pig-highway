@@ -9,16 +9,16 @@
     "preview": "vite preview --host 127.0.0.1 --port 4188 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/sim/weightEngine.test.ts",
-    "verify:all": "npm run typecheck && npm test && npm run build && npm run verify:taptap && npm run verify:toy",
+    "verify:all": "npm run typecheck && npm test && npm run build && npm run verify:taptap && npm run verify:toy && npm run verify:douyin",
     "build:taptap": "node taptap-play/scripts/build.mjs",
     "verify:taptap": "node ../_system/taptap-play-kit/tap.mjs verify taptap-play",
     "pack:taptap": "node ../_system/taptap-play-kit/tap.mjs pack taptap-play --out-dir /tmp/pig-highway-taptap-pack",
     "build:toy": "node bilibili-toy/scripts/build.mjs",
     "verify:toy": "node ../_system/bilibili-toy-kit/toy-kit.mjs verify bilibili-toy",
     "pack:toy": "node ../_system/bilibili-toy-kit/toy-kit.mjs pack bilibili-toy --out-dir /tmp/pig-highway-toy-pack",
-    "build:crazygames": "node crazygames/scripts/build.mjs",
-    "verify:crazygames": "node ../_system/crazygames-kit/cg.mjs verify crazygames",
-    "pack:crazygames": "node ../_system/crazygames-kit/cg.mjs pack crazygames --out-dir /tmp/crazygames-packs/pig-highway"
+    "verify:douyin": "node ../_system/douyin-kit/dy.mjs verify douyin-xiaozhan",
+    "check:douyin": "node ../_system/douyin-kit/dy.mjs check douyin-xiaozhan --json",
+    "pack:douyin": "node ../_system/douyin-kit/dy.mjs pack douyin-xiaozhan --out-dir /tmp/pig-highway-douyin-pack"
   },
   "dependencies": {
     "three": "^0.185.1"

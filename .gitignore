@@ -3,9 +3,11 @@ dist/
 .DS_Store
 *.log
 artifacts/
+docs/refs/
 
 # Platform build outputs
 taptap-play/dist/
 taptap-play/.xd-quality/
 bilibili-toy/dist/
 bilibili-toy/.toy-preview-pending.json
+douyin-xiaozhan/.douyin-interact-bridge-cli/

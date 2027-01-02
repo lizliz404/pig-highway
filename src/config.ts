@@ -28,14 +28,14 @@ export const WEIGHT_BURN_UNDER_SEMI = 4.6;
 export const CLOSE_CALL_POINTS = 5;
 export const UNDER_SEMI_POINTS = 10;
 
-// Exact 180° Orbit Intro Choreography (seconds in simulation time)
+// Exact 180° Orbit Intro Choreography (snappy 2.0s cold open!)
 // Title: Truck cruising toward +Z, camera behind rear bumper (-Z) looking toward +Z
 // Start -> Bump -> Tailgate snap -> Backwards tumble toward -Z -> Splash/skid -> 180° orbit whip to +Z behind pig facing -Z oncoming traffic!
-export const INTRO_BUMP_TIME = 0.34;      // pothole jolt + latch snap + sparks
-export const INTRO_DROP_END = 1.08;       // slow-mo comedic tumbling arc onto highway
-export const INTRO_SLIDE_END = 1.48;      // puddle splash / dusty skid & scramble
-export const INTRO_ORBIT_END = 2.48;      // full 180° sweep completed -> live control facing -Z traffic!
-export const INTRO_TOTAL_DURATION = 2.52;
+export const INTRO_BUMP_TIME = 0.24;      // pothole jolt + latch snap + sparks
+export const INTRO_DROP_END = 0.86;       // slow-mo comedic tumbling arc onto highway
+export const INTRO_SLIDE_END = 1.20;      // puddle splash / dusty skid & scramble
+export const INTRO_ORBIT_END = 1.98;      // full 180° sweep completed -> live control facing -Z traffic!
+export const INTRO_TOTAL_DURATION = 2.02;
 
 // Highway environment scroll loop lengths
 export const STREETLIGHT_SPACING = 28;

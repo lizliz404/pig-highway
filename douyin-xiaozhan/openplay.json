@@ -1,0 +1,8 @@
+{
+  "name": "掉猪高速路",
+  "title": "掉猪高速路：140斤猪逆行狂飙",
+  "description": "摔下运猪车逆行飙高速！贴地滑铲钻卡车底盘，140斤大猪越跑越瘦变52斤闪电猪！",
+  "deviceOrientation": "portrait",
+  "detailEntry": "scenes/detail.js",
+  "customDetailEntryButton": true
+}

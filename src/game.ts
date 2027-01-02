@@ -193,8 +193,8 @@ export class PigGameState {
     this.truckBumpOffset = 0;
     this.orbitAngle = 0;
     this.pigX = this.truckX;
-    this.pigY = 1.48;
-    this.pigZ = this.truckZ - 4.08;
+    this.pigY = 1.62;
+    this.pigZ = this.truckZ - 4.02;
     this.currentSpeed = 19.5;
     this.worldScrollSpeed = -19.5;
     this.isInPuddle = false;
@@ -229,8 +229,8 @@ export class PigGameState {
     this.lastMilestoneKg = START_WEIGHT_KG;
     this.closeCount = 0;
     this.pigX = -2.25;
-    this.pigY = 1.48;
-    this.pigZ = 5.12;
+    this.pigY = 1.62;
+    this.pigZ = 5.18;
     this.latVel = 0;
     this.vertVel = 0;
     this.steerInput = 0;
@@ -385,8 +385,8 @@ export class PigGameState {
       this.truckBumpOffset = 0;
       this.orbitAngle = 0;
       this.pigX = this.truckX;
-      this.pigY = 1.48;
-      this.pigZ = this.truckZ - 4.08;
+      this.pigY = 1.62;
+      this.pigZ = this.truckZ - 4.02;
       this.idleOinkTimer -= dt;
       if (this.idleOinkTimer <= 0) {
         this.idleOinkTimer = 3.2 + Math.random() * 2.6;
@@ -404,8 +404,8 @@ export class PigGameState {
       if (t < INTRO_BUMP_TIME) {
         const bp = t / INTRO_BUMP_TIME;
         this.truckBumpOffset = Math.sin(bp * Math.PI * 2.2) * 0.22 * (1 - bp * 0.3);
-        this.pigY = 1.48 + this.truckBumpOffset * 1.3;
-        this.pigZ = this.truckZ - 4.08;
+        this.pigY = 1.62 + this.truckBumpOffset * 1.3;
+        this.pigZ = this.truckZ - 4.02;
         this.tailgateAngle = 0;
         this.orbitAngle = 0;
         this.worldScrollSpeed = -19.5;

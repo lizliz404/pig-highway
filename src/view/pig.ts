@@ -15,6 +15,7 @@ import {
   LoopRepeat,
   Mesh,
   MeshStandardMaterial,
+  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
@@ -46,6 +47,11 @@ export class HeroPig {
   private readonly idleAction: AnimationAction | null = null;
   private readonly walkAction: AnimationAction | null = null;
   private readonly headbandGroup = new Group();
+  private readonly ribbonL: Mesh;
+  private readonly ribbonR: Mesh;
+  private readonly fpvEarL: Mesh;
+  private readonly fpvEarR: Mesh;
+  private readonly fpvSnoutGroup = new Group();
   private activeClip: 'idle' | 'walk' | null = null;
   private baseScale = 1.0;
   private baseCenterY = 0.4;
@@ -99,14 +105,16 @@ export class HeroPig {
     });
     const leanBand = new Mesh(new TorusGeometry(0.115, 0.016, 8, 24), bandMat);
     leanBand.rotation.x = Math.PI / 2 - 0.18;
-    const ribbonL = new Mesh(new CylinderGeometry(0.008, 0.015, 0.22, 6), bandMat);
+    const ribbonL = new Mesh(new CylinderGeometry(0.008, 0.016, 0.24, 6), bandMat);
     ribbonL.position.set(-0.04, 0.02, -0.18);
     ribbonL.rotation.x = Math.PI / 2 + 0.18;
     ribbonL.rotation.z = 0.24;
-    const ribbonR = new Mesh(new CylinderGeometry(0.008, 0.015, 0.20, 6), bandMat);
+    const ribbonR = new Mesh(new CylinderGeometry(0.008, 0.016, 0.22, 6), bandMat);
     ribbonR.position.set(0.04, 0.01, -0.17);
     ribbonR.rotation.x = Math.PI / 2 + 0.22;
     ribbonR.rotation.z = -0.26;
+    this.ribbonL = ribbonL;
+    this.ribbonR = ribbonR;
     this.headbandGroup.add(leanBand, ribbonL, ribbonR);
     this.headbandGroup.position.set(0, 0.06, 0.02);
 
@@ -117,7 +125,8 @@ export class HeroPig {
       this.headbandGroup.position.set(0, 0.65, -0.58);
       this.modelHolder.add(this.headbandGroup);
     }
-    this.headbandGroup.visible = false;
+    // Iconic red bandana visible from Frame 1 (matches viral comic key art!)
+    this.headbandGroup.visible = true;
 
     // Built-in Three.js AnimationMixer driving real authored GLB animations!
     this.mixer = new AnimationMixer(model);
@@ -136,8 +145,62 @@ export class HeroPig {
     }
     this.setClip('idle', 1.0);
 
-    // Keep 1P view cleanly unobstructed at snout height (0.38m) rather than rendering primitive sphere/cylinder blobs!
-    // Players see the real sculpted pig.glb in Title, 180° drop intro, Game Over, and tight 3P mode (V / Settings).
+    // Expressive sculpted 1P snout + ears + red headband rim so toggling 1P NEVER hides the pig into thin air!
+    const fpvSkinMat = new MeshStandardMaterial({
+      color: 0xf4a0b8,
+      roughness: 0.72,
+      metalness: 0.02,
+      emissive: 0x3a1420,
+      emissiveIntensity: 0.1,
+    });
+    const fpvSnoutTipMat = new MeshStandardMaterial({
+      color: 0xff85a8,
+      roughness: 0.62,
+      metalness: 0.02,
+      emissive: 0x451226,
+      emissiveIntensity: 0.12,
+    });
+    const fpvNostrilMat = new MeshStandardMaterial({
+      color: 0x3b1220,
+      roughness: 0.85,
+    });
+
+    const snoutDisc = new Mesh(new CylinderGeometry(0.105, 0.125, 0.15, 16), fpvSnoutTipMat);
+    snoutDisc.rotation.x = Math.PI / 2 - 0.15;
+    snoutDisc.scale.set(1.22, 1.0, 0.82);
+    snoutDisc.position.set(0, -0.25, -0.46);
+
+    const nostrilL = new Mesh(new SphereGeometry(0.024, 10, 8), fpvNostrilMat);
+    nostrilL.scale.set(0.85, 1.35, 0.55);
+    nostrilL.position.set(-0.044, -0.242, -0.53);
+    const nostrilR = nostrilL.clone();
+    nostrilR.position.x = 0.044;
+
+    const bridge = new Mesh(new SphereGeometry(0.14, 14, 10), fpvSkinMat);
+    bridge.scale.set(1.25, 0.72, 1.15);
+    bridge.position.set(0, -0.29, -0.35);
+
+    const fpvBand = new Mesh(new TorusGeometry(0.165, 0.022, 8, 22, Math.PI * 0.92), bandMat);
+    fpvBand.rotation.z = Math.PI * 0.04;
+    fpvBand.rotation.x = 0.25;
+    fpvBand.position.set(0, -0.245, -0.31);
+
+    const earGeo = new SphereGeometry(0.075, 10, 8);
+    const fpvEarL = new Mesh(earGeo, fpvSkinMat);
+    fpvEarL.scale.set(0.55, 1.15, 0.95);
+    fpvEarL.position.set(-0.22, -0.17, -0.36);
+    fpvEarL.rotation.set(0.28, 0.35, 0.55);
+
+    const fpvEarR = new Mesh(earGeo, fpvSkinMat);
+    fpvEarR.scale.set(0.55, 1.15, 0.95);
+    fpvEarR.position.set(0.22, -0.17, -0.36);
+    fpvEarR.rotation.set(0.28, -0.35, -0.55);
+
+    this.fpvEarL = fpvEarL;
+    this.fpvEarR = fpvEarR;
+    this.fpvSnoutGroup.add(bridge, snoutDisc, nostrilL, nostrilR, fpvBand, fpvEarL, fpvEarR);
+    this.fpvSnoutGroup.position.y = -0.07;
+    this.fpvRig.add(this.fpvSnoutGroup);
     this.fpvRig.visible = false;
 
     // Register sculpted GLB pig + headband + 1P snout for live REAL ↔ COMIC switching!
@@ -154,7 +217,12 @@ export class HeroPig {
       shadowOffset: 0.08,
     });
     registerStyleSubtree(this.headbandGroup, { outline: true, outlineThickness: 0.012, outlineMaxThickness: 0.032 });
-    registerStyleSubtree(this.fpvRig, { outline: true, outlineThickness: 0.016, outlineMaxThickness: 0.04 });
+    registerStyleSubtree(this.fpvRig, {
+      outline: true,
+      outlineThickness: 0.012,
+      outlineMaxThickness: 0.026,
+      comicColorHex: 0xff85a8,
+    });
   }
 
   private setClip(name: 'idle' | 'walk', timeScale: number): void {
@@ -178,8 +246,27 @@ export class HeroPig {
     const sy = 0.92 + f * 0.14;
     const sz = 1.00 + f * 0.04;
 
-    this.headbandGroup.visible = f < 0.72;
+    this.headbandGroup.visible = true;
+    const flutterSpeed = 10 + state.speed * 0.45;
+    const flutterAmp = 0.14 + (1 - f) * 0.18;
+    this.ribbonL.rotation.z = 0.24 + Math.sin(state.time * flutterSpeed) * flutterAmp;
+    this.ribbonR.rotation.z = -0.26 + Math.cos(state.time * flutterSpeed * 1.12) * flutterAmp;
+
     this.trotPhase += dt * (state.mode === 'running' ? 12.8 * state.trotCadence : 6.0);
+
+    // Animate 1P snout & floppy ears when 1P rig is active
+    if (this.fpvRig.visible) {
+      const bob = state.isAirborne ? 0.025 : Math.abs(Math.sin(this.trotPhase)) * 0.022 * (1 - sb);
+      this.fpvSnoutGroup.position.set(
+        Math.max(-0.04, Math.min(0.04, -state.latVel * 0.004)),
+        bob - sb * 0.055,
+        sb * -0.04,
+      );
+      this.fpvSnoutGroup.rotation.z = Math.max(-0.16, Math.min(0.16, -state.latVel * 0.016));
+      const earFlap = Math.sin(this.trotPhase * 1.1) * 0.16;
+      this.fpvEarL.rotation.z = 0.55 + earFlap;
+      this.fpvEarR.rotation.z = -0.55 - earFlap;
+    }
 
     // Choose real skeletal animation & scale cadence directly from pure weightEngine
     if (state.mode === 'running' && !state.isAirborne && sb < 0.35) {
